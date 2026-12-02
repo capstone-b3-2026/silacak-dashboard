@@ -4,7 +4,10 @@ Dashboard monitoring lokasi pendaki untuk area tanpa sinyal seluler. Sistem ini 
 
 Dokumen ini hanya membahas bagian perangkat lunak (dashboard, backend, basis data, dan bridge serial). Perangkat keras dan firmware dikerjakan tim lain.
 
-<!-- Tambahkan tangkapan layar dashboard di sini: ![Dashboard](docs/dashboard.png) -->
+> **Hanya ingin memakai aplikasinya di laptop Windows?** Tidak perlu clone atau Docker. Langsung ke bagian [Memasang lewat installer (Windows)](#memasang-lewat-installer-windows).
+
+![Dashboard dengan peta OSM](docs/dashboard_osm.png)
+![Dashboard dengan peta topografi DEM](docs/dashboard_topo.png)
 
 ## Daftar Isi
 
@@ -32,10 +35,11 @@ Dokumen ini hanya membahas bagian perangkat lunak (dashboard, backend, basis dat
 | Hal | Status |
 |---|---|
 | Dashboard, backend, basis data, bridge serial | Diimplementasikan |
-| Pengujian otomatis | Belum ada |
-| Pengujian end-to-end dengan hardware nyata | Belum didokumentasikan sebagai selesai |
-| Relay node dan pengujian multi-hop | Belum ada (relay belum dibangun) |
-| Tombol SOS manual, data baterai, SNR | Belum tersedia pada paket data dari firmware |
+| Pengujian otomatis | Ada: tes backend (`backend/tests/`), tes utilitas frontend (`frontend/src/utils/*.test.mjs`), dan tes peluncur (`launcher/tests/`) |
+| Pengujian lapangan dengan hardware nyata | Sudah dilakukan (LOS, quasi-LOS, NLOS tanpa dan dengan relay); hasilnya dilaporkan di dokumen C-501 tim |
+| Relay node | Sudah dibangun dan diuji satu hop; topologi lebih dari satu hop belum diuji |
+| Tombol SOS manual dan data baterai | Tersedia sebagai field opsional ke-19 (baterai) dan ke-20 (SOS) pada `CSV_DATA`; baterai relay lewat baris `CSV_RELAY_BATTERY` |
+| SNR dan RSSI per hop | Belum dikirim firmware |
 | Penggunaan di jaringan terbuka | Tidak disarankan (lihat bagian Keamanan) |
 
 ## Fitur
@@ -64,7 +68,7 @@ Nomor subbab C-251 di bawah dirujuk dari draf C-601. Cocokkan dengan dokumen C-2
 | Aspek | Keputusan C-251 | Status |
 |---|---|---|
 | Teknologi komunikasi | LoRa, modul E220-900T22D | Dipakai |
-| Topologi | Hybrid direct-mesh | Tautan langsung dipakai, relay belum dibangun |
+| Topologi | Hybrid direct-mesh | Tautan langsung dan satu hop relay sudah diuji; lebih dari satu hop belum |
 | Penentuan posisi | GPS NEO-6M, fix valid bila jumlah satelit minimal 4 dan HDOP paling besar 5 | Dipakai, validitas dihitung di bridge |
 | Strategi relay | Berdasarkan elevasi dan area tanpa sinyal | Diwujudkan oleh perencana pada DEM nyata |
 | Catu daya relay | Panel surya, baterai, MPPT | Ranah tim hardware, di luar dashboard |
@@ -76,7 +80,7 @@ Nomor subbab C-251 di bawah dirujuk dari draf C-601. Cocokkan dengan dokumen C-2
 | P01 | Basis data | SQLite pada single-board computer, 3 tabel (Subbab 2.7.3) | PostgreSQL biasa di laptop basecamp (Docker untuk profil server, binary portable untuk profil basecamp). TimescaleDB opsional, PostGIS tidak dipakai | Jarak dihitung Haversine (fungsi SQL `geo_dist_m`, sesuai Subbab 2.6.3) dari kolom bertipe `point`; selisih terhadap spheroid kurang dari sekitar 0,5 persen. Penyampaian data tanpa polling memakai `LISTEN/NOTIFY` yang tidak dimiliki SQLite. RAB C-251 menyebut laptop basecamp sudah tersedia dan tidak membeli SBC. Tetap sepenuhnya lokal tanpa internet. TimescaleDB hanya dipasang bila tersedia (kompresi dan retensi untuk profil server); fitur dashboard tidak bergantung padanya. Bukti: `schema.py`, `find_stagnant_sessions` di `position_repo.py`. |
 | P02 | Peta | Leaflet dengan OpenStreetMap (Subbab 2.7.2) | MapLibre GL 2D dan 3D, peta topo offline dari DEM, OSM sebagai opsi | C-251 menetapkan bahwa LOS atau NLOS ditentukan oleh relief, jadi petugas yang menilai tautan perlu melihat relief. Ubin topo dibangkitkan dari DEM yang sama dengan perencana, sehingga basecamp tidak bergantung pada penyedia ubin. Fungsi inti (marker, polyline jejak, popup) tetap ada. Bukti: `MapView.vue`, `dem_ingest.py`. |
 | P03 | Real-time | WebSocket dua arah, target pembaruan 60 detik (Subbab 2.7.1) | SSE melalui `pg_notify`, aksi pengguna lewat REST | Satu-satunya aliran kontinu adalah dari server ke klien. Aksi klien (check-in, setup) bersifat diskret. `EventSource` menyambung ulang otomatis. Target 60 detik tidak bergantung pada protokol karena interval lapor 30 detik jauh lebih besar daripada waktu penerusan di jaringan lokal. Batas: SSE satu arah dan peramban membatasi sekitar enam koneksi per origin. |
-| P04 | Skema paket | Payload konseptual: ID, koordinat, timestamp, baterai, RSSI, SNR, SOS | 18 field `CSV_DATA` dari firmware nyata | Ditambahkan nomor urut, rute dan jumlah hop, kecepatan, satelit, HDOP, penanda GPS, penghitung paket hilang, dan waktu GPS. Semuanya dibutuhkan oleh kriteria C-251 sendiri (validitas GPS, membedakan paket langsung dan relay, PDR, latensi). Baterai, SNR, dan SOS tidak ada pada firmware saat ini. Itu kesenjangan, bukan perubahan yang dibela. |
+| P04 | Skema paket | Payload konseptual: ID, koordinat, timestamp, baterai, RSSI, SNR, SOS | 18 field `CSV_DATA` dari firmware nyata | Ditambahkan nomor urut, rute dan jumlah hop, kecepatan, satelit, HDOP, penanda GPS, penghitung paket hilang, dan waktu GPS. Semuanya dibutuhkan oleh kriteria C-251 sendiri (validitas GPS, membedakan paket langsung dan relay, PDR, latensi). Firmware baru menambahkan dua field opsional di belakang: baterai (ke-19) dan SOS (ke-20). SNR belum dikirim; itu kesenjangan, bukan perubahan yang dibela. |
 | P05 | PDR | Diterima dibagi dikirim (Subbab 2.5.1) | Dihitung dari penghitung paket hilang berbasis nomor urut, paket pertama sebagai jangkar | Base station tidak dapat menghitung paket yang tidak pernah sampai. Penomoran urut adalah satu-satunya cara menaksir jumlah terkirim pada tautan tanpa acknowledgement. Paket tanpa GPS fix tetap disimpan agar kehilangan tidak lenyap dari penyebut. Batas: taksiran bias ke atas bila paket terakhir hilang, dan perilaku penghitung saat node reboot belum diverifikasi. |
 | P06 | Latensi | Model jumlah Time on Air ditambah waktu proses, hasil simulasi median 753,5 ms (Subbab 4.5) | Diukur: waktu paket tersimpan dikurangi waktu GPS, dilaporkan P50 dan P95 | Terukur langsung dari data nyata tanpa instrumen tambahan. Besaran ini mencakup juga waktu tunggu dan pemrosesan, jadi merupakan batas atas bagi latensi tautan: bila lolos 15 detik, spesifikasi lolos. Tidak dibandingkan langsung dengan 753,5 ms karena besarannya berbeda. Batas: butuh jam laptop sinkron. |
 | P07 | Perencana relay | Simulasi pada terrain sintetis | Perencana pada DEM GeoTIFF nyata: jalur dirapatkan tiap 40 m, kelayakan tautan memakai redaman difraksi knife-edge (dB), pencarian optimal (jumlah relay minimum lalu biaya terendah), anggaran daya tautan, vegetasi dari raster kanopi opsional, kalibrasi dari RSSI lapangan, posisi dapat digeser manual | C-251 sendiri menyatakan terrain sintetis sebagai keterbatasan dan menjadwalkan data nyata pada Capstone 2. Hasil jujur: bila macet, perencana melaporkan alasannya (`stall_reason`) dan tidak memaksakan relay. Batas: angka mutlak RSSI baru bermakna setelah dikalibrasi, dan vegetasi hanya dihitung bila raster kanopi diunggah. |
@@ -99,7 +103,7 @@ Ambang spesifikasi tidak diubah. Kolom terakhir menunjukkan seberapa jauh dashbo
 | 3 | Latensi | 15 detik (1 hop), 30 detik (2 hop) | Umur data, P50 dan P95 | Tersedia, 2 hop belum |
 | 4 | Akurasi GPS | 10 m terbuka, 25 m vegetasi | Dihitung offline terhadap titik referensi | Dashboard hanya menampilkan satelit dan HDOP |
 | 5 | Pembaruan dashboard | 60 detik | Selisih waktu simpan dan waktu GPS | Sebagian (waktu render di peramban belum dicatat) |
-| 6 | Tombol SOS | Tampil dalam 30 detik, 90 persen dari 20 uji | Tidak ada | Tidak tersedia (field SOS belum ada) |
+| 6 | Tombol SOS | Tampil dalam 30 detik, 90 persen dari 20 uji | Field SOS (ke-20) dan alarm SOS di dashboard | Tersedia; hasil uji ada di dokumen C-501 |
 | 7 | Daya relay | Rata-rata sekitar 66 mW, sekitar 7 hari | Tidak ada | Di luar dashboard, baterai tidak terkirim |
 
 ## Alur Data dan Stack
@@ -119,7 +123,7 @@ Rute paket nyata digambar di peta untuk pendaki yang dipilih: garis putus-putus 
 Alternatif tanpa bridge terpisah: backend dapat membaca serial sendiri (`SERIAL_PORT=auto` atau nama port, lihat `backend/.env.example`). Port ESP32 ditemukan otomatis, koneksi pulih sendiri bila kabel dicabut, status ada di `GET /api/v1/base/status`, dan setiap baris `CSV_DATA` ditulis dulu ke log mentah append-only (`DATA_DIR/raw/YYYY-MM-DD.log`) sebelum masuk basis data. Bawaannya `off` agar tidak bentrok dengan bridge eksternal; jangan jalankan keduanya pada port yang sama. Di Docker Desktop untuk Windows port USB tidak diteruskan ke kontainer, jadi pemakaian ini ditujukan untuk mode portable (`launcher/`).
 
 - Backend: FastAPI, asyncpg (SQL langsung, bukan ORM), APScheduler.
-- Basis data: PostgreSQL 16. Koordinat bertipe `point` (x = lon, y = lat), jarak lewat fungsi `geo_dist_m` (Haversine). `positions` menjadi hypertable hanya bila TimescaleDB tersedia (profil server); di profil basecamp berupa tabel biasa.
+- Basis data: PostgreSQL 16 atau lebih baru (paket Windows diuji dengan PostgreSQL 17). Koordinat bertipe `point` (x = lon, y = lat), jarak lewat fungsi `geo_dist_m` (Haversine). `positions` menjadi hypertable hanya bila TimescaleDB tersedia (profil server); di profil basecamp berupa tabel biasa.
 - Frontend: Vue 3, Vite, Pinia, MapLibre GL JS. Disajikan nginx pada port 8080.
 - Real-time: posisi dan alarm lewat SSE yang didorong `pg_notify` (bukan WebSocket). Diagnostik tautan (PDR, latensi, node basi, packet log) di-poll dashboard tiap 5 detik (`App.vue`), karena status "basi" memang perlu dihitung ulang berkala walau tidak ada paket baru.
 - Deployment: Docker Compose dengan 3 layanan (`db`, `backend`, `frontend`).
@@ -199,23 +203,47 @@ Vite berjalan di http://localhost:5173 dan meneruskan `/api` ke http://localhost
 
 ### Memasang lewat installer (Windows)
 
-Untuk dipakai di basecamp tanpa Docker, unduh `SiLacak-Setup.exe` dari halaman Releases repositori ini. Arsip portabel (`SiLacak-windows.zip`) juga tersedia di rilis yang sama.
+Untuk dipakai di basecamp tanpa Docker, cukup satu berkas: `SiLacak-Setup.exe` dari halaman [Releases](https://github.com/capstone-b3-2026/silacak-dashboard/releases/latest). Installer memasang Python, PostgreSQL portabel, dan peluncur sekaligus, membuat pintasan di menu Start (dan Desktop bila dipilih), lalu dapat langsung menjalankan aplikasi. Arsip portabel `SiLacak-windows.zip` tersedia di rilis yang sama sebagai cadangan (ekstrak, lalu jalankan `SiLacak.exe` di dalamnya).
 
-Unduh lewat terminal, jangan lewat peramban. Windows menandai berkas yang diunduh peramban sebagai "berasal dari internet", dan installer yang belum ditandatangani biasanya ditahan atau diperingatkan oleh SmartScreen dan antivirus. Unduhan lewat terminal tidak diberi tanda itu, sehingga peringatannya umumnya tidak muncul. Itu hanya soal penandaan; installer tetap belum bertanda tangan digital.
+**Kenapa peramban atau Windows memperingatkan?** Installer ini belum bertanda tangan digital (sertifikat penandatanganan kode berbayar). Berkas yang diunduh lewat peramban diberi tanda "berasal dari internet" (*Mark of the Web*), sehingga peramban bisa menahan unduhan dan Windows SmartScreen menampilkan "Windows protected your PC". Itu peringatan reputasi untuk aplikasi tak bertanda tangan, bukan berarti berkasnya berbahaya. Pilih salah satu cara di bawah.
 
-Repositori ini privat, jadi `curl` ke alamat rilis akan gagal (404). Pakai GitHub CLI:
+#### Cara 1: unduh lewat terminal (disarankan)
 
-```bash
-winget install --id GitHub.cli
-gh auth login
+Unduhan lewat terminal tidak diberi tanda "berasal dari internet", jadi peringatannya umumnya tidak muncul.
+
+PowerShell atau Command Prompt (Windows 10/11 sudah punya `curl.exe`):
+
+```powershell
+curl.exe -L -o SiLacak-Setup.exe https://github.com/capstone-b3-2026/silacak-dashboard/releases/latest/download/SiLacak-Setup.exe
+.\SiLacak-Setup.exe
+```
+
+Untuk arsip portabel, ganti nama berkas menjadi `SiLacak-windows.zip`. Untuk versi tertentu, ganti `latest/download` dengan `download/<tag>`, misalnya `download/v0.2.2`.
+
+Bila punya GitHub CLI, alternatifnya:
+
+```powershell
 gh release download --repo capstone-b3-2026/silacak-dashboard --pattern "SiLacak-Setup.exe"
 ```
 
-Perintah terakhir mengunduh rilis terbaru ke folder saat ini. Untuk versi tertentu, tambahkan nomor tag setelah `download`, mis. `gh release download v0.2.0 --repo ...`. Akun GitHub yang dipakai pada `gh auth login` harus punya akses ke repositori.
+#### Cara 2: sudah terunduh lewat peramban
 
-Bila `gh` tidak ditemukan setelah dipasang, tutup dan buka ulang terminal. Pada Git Bash (MSYS2/UCRT64) PATH Windows tidak selalu ikut, jadi tambahkan sekali: `echo 'export PATH="$PATH:/c/Program Files/GitHub CLI"' >> ~/.bashrc`, lalu buka terminal baru.
+1. Bila peramban menahan unduhan, buka daftar unduhan lalu pilih **Keep** / **Simpan** (Edge: menu titik tiga, lalu Keep; Chrome: Keep dangerous file).
+2. Hapus tanda "berasal dari internet" sebelum menjalankan, lewat salah satu cara:
+   - klik kanan berkas, **Properties**, centang **Unblock**, lalu OK; atau
+   - PowerShell di folder berkas: `Unblock-File .\SiLacak-Setup.exe`
+3. Bila SmartScreen tetap muncul, klik **More info** lalu **Run anyway**.
 
-Setelah terunduh, jalankan `SiLacak-Setup.exe` dari folder tempat berkas itu disimpan.
+#### Cara 3: sebarkan lewat flashdisk (paling mudah untuk operator)
+
+Bila laptop basecamp tidak punya internet, atau operatornya tidak nyaman dengan terminal dan peringatan peramban: unduh installer sekali di satu laptop (sebaiknya dengan Cara 1), salin ke flashdisk, lalu jalankan `SiLacak-Setup.exe` langsung dari flashdisk di laptop tujuan. Tidak ada peramban yang terlibat, jadi tidak perlu mengubah pengaturan apa pun agar berkas bisa diunduh. Flashdisk berformat FAT32 atau exFAT juga tidak menyimpan tanda "berasal dari internet", sehingga peringatan SmartScreen umumnya tidak muncul.
+
+#### Catatan
+
+- Antivirus kadang tetap memindai atau menandai aplikasi tak bertanda tangan. Bila terjadi, pastikan berkas diambil dari halaman Releases repositori ini, bukan dari sumber lain.
+- Aplikasi hanya mendengarkan `127.0.0.1` (tidak terbuka ke jaringan) dan tidak butuh internet setelah terpasang, kecuali peta OSM yang bersifat opsional.
+- Installer tidak butuh hak admin; bawaannya memasang ke `%LOCALAPPDATA%\Programs\SiLacak`.
+- Data pengguna (database, DEM, pengaturan) tersimpan terpisah di `%LOCALAPPDATA%\SiLacak` dan tidak terhapus saat aplikasi diperbarui atau di-uninstall.
 
 ## Cara Penggunaan
 
@@ -602,7 +630,7 @@ Butir berikut tidak dibela sebagai perubahan karena belum memenuhi C-251.
 | G05 | Rekomendasi penyebab error otomatis (C-251 Tabel 6.1) belum ada | Dashboard menampilkan indikator mentah | Tidak dibuat sebelum G03 dan G04 terpenuhi, karena atribusi penyebab tanpa data per hop bersifat spekulasi |
 | G06 | Batasan unik per paket belum diterapkan | Paket ganda (mis. pada mesh) dapat tersimpan dan membiaskan PDR | Tambah indeks unik. Pada hypertable, kolom partisi waktu wajib ikut dalam indeks unik. |
 | G07 | Vegetasi hanya dihitung bila raster tinggi kanopi diunggah | Tanpa raster, hasil optimistis di hutan; DEM berjenis DSM menghitung pohon dua kali | Unggah kanopi, periksa jenis DEM, validasi lapangan |
-| G08 | Relay belum dibangun | Uji multi-hop dan latensi 2 hop belum dilakukan | Bangun relay dan ulangi uji |
+| G08 | Relay baru diuji satu hop | Uji multi-hop lebih dari satu hop dan latensi 2 hop belum dilakukan | Tambah relay dan ulangi uji |
 | G09 | Frekuensi bawaan perencana 915 MHz (C-251: 923 MHz), validasi daya 2 sampai 20 dBm | Selisih radius Fresnel sekitar 0,44 persen, tidak mengubah kesimpulan | Samakan dengan kanal aktual E220 dan level daya diskrit modul |
 | G10 | Peta jalan OSM offline lokal belum ada | Tanpa internet hanya peta topo | Unduh ubin OSM area uji ke penyimpanan lokal |
 | G11 | Waktu render di peramban tidak dicatat | Spesifikasi 5 hanya terukur sampai penyimpanan | Catat waktu tiba SSE di klien atau ukur manual |
