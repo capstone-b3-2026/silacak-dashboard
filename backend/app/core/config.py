@@ -4,52 +4,35 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     database_url: str = "postgresql://silacak:silacak@localhost:5432/silacak"
 
-    # Parameter Auto-SOS, sengaja dibuat configurable (bukan hardcode)
-    # karena radius & window perlu dikalibrasi ulang pakai data GPS
-    # asli di lapangan (akurasi GPS di bawah kanopi bisa drift 10-30m).
-    # DEPRECATED, TIDAK DIPAKAI detektor sejak logika koridor (lihat stagnant_window_inside/outside_minutes
-    # di bawah). Dipertahankan hanya supaya berkas .env lama yang masih memuatnya tidak ditolak pydantic.
+    # Pengaturan lama ini dipertahankan agar .env lama tetap terbaca.
     stagnant_window_minutes: int = 180
     stagnant_radius_m: float = 50.0
     stagnant_check_interval_minutes: int = 2
 
-    # Perimeter/koridor di sekitar jalur pendakian. Kalau posisi TERAKHIR pendaki masih di dalam
-    # koridor (<= stagnant_perimeter_m dari garis trail), diam dianggap wajar (istirahat/tidur) ->
-    # window panjang. Kalau di LUAR koridor (menyimpang dari jalur), diam mencurigakan (kecelakaan)
-    # -> window pendek. stagnant_radius_m tetap menentukan APAKAH pendaki diam; nilai di bawah hanya
-    # memilih BERAPA LAMA toleransinya.
-    # ASUMSI BELUM DIKALIBRASI (belum diuji di lapangan, seperti catatan di app_settings.py):
-    # 50 m koridor, 480 menit (~8 jam, satu malam tidur) di dalam, 240 menit (4 jam) di luar.
+    # Ambang diam berbeda untuk pendaki di dalam dan di luar koridor jalur.
     stagnant_perimeter_m: float = 50.0
     stagnant_window_inside_minutes: int = 480
     stagnant_window_outside_minutes: int = 240
 
-    # Peringatan dini "di luar jalur" (off_trail_watch): berapa paket berfix TERBARU yang semuanya harus
-    # di luar koridor sebelum alarm menyala (menapis lonjakan GPS satu paket). Paket ~5 dtk sekali ->
-    # 3 paket ~15 dtk. ASUMSI BELUM DIKALIBRASI.
+    # Jumlah paket berturut-turut di luar koridor sebelum peringatan aktif.
     offtrail_debounce_packets: int = 3
 
-    # Masa simpan data sesi pendakian yang SUDAH SELESAI (hari). 0 = simpan selamanya (bawaan; tidak ada yang dihapus).
-    # Lihat app/services/retention.py untuk daftar yang dihapus dan yang tidak.
+    # Lama simpan sesi yang selesai dalam hari; 0 berarti tidak dihapus.
     data_retention_days: int = 0
 
-    # Folder data (DEM/tile hasil Setup, log mentah serial). Sama dengan env DATA_DIR yang dibaca sites.py.
+    # Folder DEM, tile peta, dan log serial.
     data_dir: str = "/app/data"
 
-    # Kalau diisi (folder hasil `npm run build`), backend sendiri yang menyajikan dashboard di "/"
-    # -> tidak butuh nginx/Node (dipakai mode portable). Kosong = backend API saja (Docker/dev).
+    # Folder hasil build frontend; kosong berarti hanya API yang disajikan.
     frontend_dir: str | None = None
 
-    # Ingest serial base station yang tertanam di backend. "off" (bawaan, kompatibel dengan
-    # bridge eksternal) | "auto" (cari ESP32 sendiri) | "COM5" / "/dev/ttyUSB0".
+    # Port serial: off, auto, atau nama port tertentu.
     serial_port: str = "off"
     serial_baud: int = 115200
     serial_no_ack: bool = False   # firmware belum membalas CFG_ACK; True = anggap 'acked' begitu ditulis
-    # Firmware real v2 (base_real.cpp) TIDAK membaca serial masuk, jadi baris `CFG,...` dari dashboard tidak akan pernah
-    # diterima/dikonfirmasi. False = push konfigurasi ditolak dengan pesan jelas. Ubah ke True HANYA setelah firmware
-    # base mendukung CFG + CFG_ACK.
+    # Aktifkan hanya jika firmware base sudah mendukung CFG dan CFG_ACK.
     firmware_supports_cfg: bool = False
-    raw_log: bool = True          # simpan setiap baris CSV_DATA mentah (append-only) di data_dir/raw/
+    raw_log: bool = True          # Simpan baris CSV_DATA mentah di data_dir/raw/.
 
     cors_origins: list[str] = [
         "http://localhost:5173",

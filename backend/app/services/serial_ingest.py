@@ -1,13 +1,4 @@
-"""Ingest base station (USB serial) -> Postgres, tertanam di proses backend.
-
-Menggantikan keharusan menjalankan reference-for-hardware-team/serial_to_postgres_bridge.py
-secara manual. Ciri:
-- port ditemukan otomatis (ESP32 USB-UART); kalau ada >1 kandidat TIDAK menebak, tunggu dipilih lewat API
-- auto-reconnect kalau kabel dicabut / kesenggol, status terbaca lewat GET /api/v1/base/status
-- SETIAP baris CSV_DATA ditulis dulu ke log mentah append-only (data_dir/raw/YYYY-MM-DD.log), baru ke DB:
-  kalau DB bermasalah, data lapangan tidak hilang
-- downlink konfigurasi (device_commands) seperti bridge referensi
-"""
+"""Menerima data base station lewat serial dan menyimpannya ke Postgres."""
 from __future__ import annotations
 
 import asyncio
@@ -35,8 +26,6 @@ except ImportError:  # pragma: no cover
     list_ports = None
 
 DOWNLINK_POLL_S = 2.0
-# Alarm MANUAL_SOS TIDAK dibuat di sini lagi: dibuat oleh app/services/sos_watch.py dari NOTIFY `position_updates`,
-# supaya jalur bridge (proses luar, Docker) dan jalur ingest bawaan memakai satu logika yang sama.
 _CACHE_TTL_S = 10.0
 
 
@@ -81,7 +70,6 @@ class SerialIngest:
         self._raw_fh = None
         self._raw_day: str | None = None
 
-    # ── penyimpanan pilihan port ──────────────────────────────────────────────
     @property
     def _pref_path(self) -> str:
         return os.path.join(settings.data_dir, "base_link.json")
@@ -103,7 +91,6 @@ class SerialIngest:
         except OSError as exc:
             log.warning("Gagal menyimpan pilihan port: %s", exc)
 
-    # ── API publik ────────────────────────────────────────────────────────────
     @property
     def enabled(self) -> bool:
         return settings.serial_port.lower() != "off"
@@ -178,7 +165,6 @@ class SerialIngest:
             self._raw_fh.close()
             self._raw_fh = None
 
-    # ── thread pembaca serial ─────────────────────────────────────────────────
     def _wait(self, seconds: float) -> None:
         self._wake.wait(seconds)
         self._wake.clear()
@@ -205,7 +191,7 @@ class SerialIngest:
                 self._wait(min(10.0, 2.0 * 2 ** min(self._fail_count - 1, 3)))  # 2, 4, 8, 10 dtk; set_port membangunkan seketika
 
     def _read_port(self, port: str) -> None:
-        # serial_for_url: nama biasa ('COM4') -> Serial; URL ('socket://127.0.0.1:7777') -> base PALSU untuk tes tanpa alat
+        # URL socket dipakai fake_base untuk tes tanpa perangkat.
         ser = serial.serial_for_url(port, do_not_open=True)
         ser.baudrate, ser.timeout = settings.serial_baud, 1
         ser.dtr = False  # best effort: jangan memicu auto-reset ESP32 saat port dibuka
@@ -221,7 +207,7 @@ class SerialIngest:
         try:
             while not self._stop.is_set() and not self._reconnect.is_set():
                 raw = ser.readline().decode("utf-8", errors="replace").strip()
-                # Catat SEGERA setelah baris terbaca (sebelum parse/DB), supaya waktu ini = saat laptop menerima baris.
+                # Catat waktu baca sebelum parsing atau simpan ke DB.
                 read_mono, read_wall = time.monotonic(), datetime.now(timezone.utc)
                 if raw:
                     try:
@@ -292,7 +278,6 @@ class SerialIngest:
             except Exception as exc:  # noqa: BLE001
                 log.warning("Gagal memproses paket: %s", exc)
 
-    # ── sisi async: tulis ke DB ───────────────────────────────────────────────
     async def _handle_line(self, raw: str, read_mono: float | None = None, read_wall: datetime | None = None,
                            backlog: int | None = None) -> None:
         t0 = read_mono if read_mono is not None else time.monotonic()
@@ -398,7 +383,6 @@ class SerialIngest:
         self._packets += 1
         self._last_packet_at = datetime.now(timezone.utc)
 
-    # ── downlink konfigurasi (dashboard -> alat) ──────────────────────────────
     async def _mark_command(self, cmd_id: int, status: str, error: str | None = None) -> None:
         async with database.pool.acquire() as conn:
             row = await conn.fetchrow(
@@ -418,7 +402,7 @@ class SerialIngest:
         while True:
             await asyncio.sleep(DOWNLINK_POLL_S)
             if not settings.firmware_supports_cfg and database.pool is not None:
-                # Firmware belum membaca serial masuk: gagalkan perintah tertunda dengan alasan jelas, jangan dibiarkan 'sent' selamanya.
+                # Hindari perintah tertunda terlihat terkirim saat firmware belum mendukung CFG.
                 try:
                     async with database.pool.acquire() as conn:
                         await conn.execute(

@@ -1,37 +1,8 @@
 #!/usr/bin/env python3
-"""
-CATATAN: fungsi script ini sekarang SUDAH tertanam di backend (app/services/serial_ingest.py,
-dijalankan otomatis kalau SERIAL_PORT diatur). Script ini dipertahankan sebagai referensi/alat
-debug mandiri; JANGAN jalankan bersamaan dengan ingest bawaan pada port yang sama.
+"""Bridge serial ke Postgres untuk penggunaan atau debug mandiri.
 
-REFERENSI - bukan bagian resmi dari dashboard SiLacak.
-
-Ini contoh cara nyambungin base station (via USB serial) ke database
-`silacak` (PostgreSQL+TimescaleDB+PostGIS). Diadaptasi langsung dari
-`tools/serial_logger.py` yang sudah ada di repo hardware - parsing baris
-`CSV_DATA,...`-nya PERSIS SAMA (field & urutan sudah diverifikasi cocok
-dengan base_real.cpp maupun base_optimized.cpp, dua-duanya pakai format
-CSV yang identik).
-
-Bedanya cuma satu: alih-alih (atau selain) nulis ke file CSV, tiap baris
-yang berhasil di-parse langsung di-INSERT ke table `positions` di
-Postgres lewat asyncpg. Begitu ke-INSERT, trigger `pg_notify` yang sudah
-ada di init.sql otomatis nyala dan push ke dashboard lewat SSE - jadi
-nggak perlu kode tambahan apa pun di sisi dashboard.
-
-Silakan pakai langsung, modifikasi bebas, atau abaikan total kalau tim
-hardware/ingestion mau pakai pendekatan lain (misal lewat MQTT broker
-di tengah). Yang penting cuma satu: baris yang akhirnya masuk ke table
-`positions` kolom & tipe datanya sama kayak yang didefinisikan di
-`infra/postgres/init.sql`.
-
-Cara pakai (mirip persis serial_logger.py):
-    pip install pyserial asyncpg
-    python serial_to_postgres_bridge.py --port COMy
-    python serial_to_postgres_bridge.py --port COMy --also-csv   # dual-write, tetap simpan CSV juga
-
-Environment variable DATABASE_URL bisa dipakai buat override koneksi
-default (lihat DEFAULT_DATABASE_URL di bawah).
+Fungsi serupa tersedia di backend/app/services/serial_ingest.py. Jangan
+jalankan keduanya pada port serial yang sama.
 """
 
 from __future__ import annotations
@@ -62,9 +33,7 @@ DEFAULT_DATABASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql://silacak:silacak@localhost:5432/silacak"
 )
 
-# Field CSV_DATA sesuai emitCsvData() di base_real.cpp / base_optimized.cpp
-# (parts[0] literal "CSV_DATA", 18 value setelahnya). JANGAN diubah urutannya
-# kecuali format printf di firmware juga ikut berubah.
+# Urutan 18 field ini mengikuti format CSV_DATA di firmware.
 FIELDNAMES = [
     "sequence",
     "node_id",
@@ -92,8 +61,6 @@ _warned_extra = False
 
 def parse_data(parts: list[str]) -> dict[str, str] | None:
     """Sama persis dengan parse_data() di tools/serial_logger.py."""
-    # >=19: kalau firmware menambah field di BELAKANG (SOS, baterai, ...), 18 field pertama tetap terbaca
-    # dan baris tidak lagi dibuang diam-diam. Field tambahan baru dipakai setelah FIELDNAMES diperbarui.
     global _warned_extra
     if len(parts) < 19:
         return None
@@ -121,10 +88,7 @@ def select_port(requested: str | None) -> str:
 
 
 async def get_or_create_hiker_id(conn: asyncpg.Connection, hiker_code: str) -> int:
-    """node_id di firmware itu integer (1,2,3...) - kita samakan konvensinya
-    ke hiker_code 'H01','H02',... yang sudah dipakai di seed data
-    (infra/postgres/init.sql). Kalau kodenya belum ada di table hikers,
-    otomatis dibikinin barunya."""
+    """Cari hiker dari node_id; buat record jika belum ada."""
     row = await conn.fetchrow("SELECT id FROM hikers WHERE hiker_code = $1", hiker_code)
     if row:
         return row["id"]
@@ -135,24 +99,18 @@ async def get_or_create_hiker_id(conn: asyncpg.Connection, hiker_code: str) -> i
 
 
 def parse_recorded_at(row: dict[str, str]) -> tuple[datetime, bool]:
-    """PENTING: trackerUptimeMs / base_received_uptime_ms itu millis() sejak
-    boot ESP32 - BUKAN timestamp absolut, jangan dipakai buat recorded_at.
-    Sumber waktu yang benar adalah gps_utc (waktu asli dari GPS module di
-    node), yang cuma valid kalau GPS sudah dapat fix tanggal+jam. Kalau
-    belum, fallback ke waktu bridge ini menerima baris (mendekati waktu
-    asli, tapi bukan waktu on-node - beda ini penting buat fitur Node
-    Diagnostics nanti)."""
+    """Pakai waktu GPS yang valid; selain itu gunakan waktu baris diterima."""
     gps_utc = row.get("gps_utc", "")
     if gps_utc:
         try:
             t = datetime.fromisoformat(gps_utc.replace("Z", "+00:00"))
             if t.tzinfo is None:
                 t = t.replace(tzinfo=timezone.utc)
-            if t.year >= 2024:  # GPS belum dapat tanggal sering melapor 2000-01-01 -> bukan waktu asli
+            if t.year >= 2024:  # GPS kadang mengirim tanggal default 2000.
                 return t, True
         except ValueError:
             pass
-    return datetime.now(timezone.utc), False  # latency TIDAK dihitung untuk paket ini
+    return datetime.now(timezone.utc), False
 
 
 def to_int(value: str) -> int | None:
@@ -172,17 +130,17 @@ async def write_to_postgres(pool: asyncpg.Pool, row: dict[str, str]) -> None:
     sats = to_int(row["satellites"])
     hdop = to_float(row["hdop"])
     flags = to_int(row["gps_flags"])
-    # Firmware mencetak 0.0000000,0.0000000 (bukan kosong) saat tidak ada fix; bit LocationValid (1) tidak di-set.
+    # Tanpa fix, firmware mengirim koordinat (0,0) dan menonaktifkan LocationValid.
     if (flags is not None and not (flags & 1)) or (lat == 0.0 and lon == 0.0):
         lat = lon = None
     if lat is None or lon is None:
-        lat = lon = None  # paket tanpa fix TETAP disimpan (hitung PDR, status GPS invalid, lokasi terakhir)
-    # Kriteria validitas dari plan C-251 (4.1.3): Nsat >= 4 dan HDOP <= 5
+        lat = lon = None
+    # GPS dianggap valid jika minimal 4 satelit dan HDOP maksimal 5.
     gps_valid = lat is not None and (sats is None or sats >= 4) and (hdop is None or hdop <= 5.0)
     recorded_at, time_from_gps = parse_recorded_at(row)
     sos = row.get("sos", "").strip() == "1"
     if sos:
-        # Alarm dibuat BACKEND (sos_watch.py) dari NOTIFY position_updates begitu baris ini masuk ke Postgres.
+        # Alarm dibuat backend setelah posisi masuk ke Postgres.
         print(f"[SOS] node {row['node_id']} paket #{row['sequence']}: SOS aktif (alarm dibuat backend; cek dashboard)")
     try:
         battery = int(row["battery_pct"]) if row.get("battery_pct", "") not in ("", "-") else None
@@ -190,17 +148,15 @@ async def write_to_postgres(pool: asyncpg.Pool, row: dict[str, str]) -> None:
         battery = None
     if battery is not None and not 0 <= battery <= 100:
         battery = None
-    # bit AltitudeValid (0x08) tidak di-set -> firmware mencetak altitude_m = 0.00 (bukan 0 m sungguhan)
     speed = to_float(row["speed_kph"])
-    if flags is not None and not (flags & 0x10):  # bit SpeedValid: tanpa ini firmware mencetak 0.00 palsu
+    if flags is not None and not (flags & 0x10):
         speed = None
     elevation = to_float(row["altitude_m"])
     if flags is not None and not (flags & 0x08):
         elevation = None
 
     async with pool.acquire() as conn:
-        # Node yang di Setup didaftarkan sebagai relay/base BUKAN pendaki: kalau firmware-nya suatu
-        # saat ikut mengirim posisi sendiri, jangan dijadikan "pendaki" (jejak, GPX, sesi, alarm SOS).
+        # Perangkat relay dan base bukan pendaki.
         try:
             role = await conn.fetchval("SELECT role FROM devices WHERE node_id = $1", node_id)
         except asyncpg.UndefinedTableError:  # backend belum pernah start -> tabel devices belum ada
@@ -261,17 +217,9 @@ async def handle_timing(pool: asyncpg.Pool, raw: str) -> None:
         )
 
 
-# ── DOWNLINK: push konfigurasi dari dashboard ke alat ────────────────────
-# Dashboard menaruh perintah di table device_commands (status 'pending'). Bridge ini
-# mengambilnya, menulis SATU baris ke serial base, lalu melapor balik. Format baris
-# di bawah adalah USULAN - firmware base harus dibuat mengerti format ini (atau
-# sesuaikan build_cfg_line() dengan format perintah yang sudah ada di firmware).
-#
+# Format CFG ini perlu didukung firmware base.
 #   CFG,<node_id>,<name>,<role>,<report_interval_s>,<tx_power_dbm>,<air_data_rate_kbps>,<version>
-#
-# Kalau firmware membalas "CFG_ACK,<node_id>,<version>" -> status 'acked'.
-# Kalau firmware belum punya ACK, jalankan dengan --no-ack: begitu baris ditulis,
-# langsung dianggap 'acked' (dashboard tidak bisa membuktikan alatnya benar-benar menerima).
+# CFG_ACK mengonfirmasi perintah; opsi --no-ack melewati konfirmasi ini.
 DOWNLINK_POLL_SECONDS = 2.0
 
 
@@ -360,7 +308,6 @@ async def main_async(args: argparse.Namespace) -> None:
         with serial.Serial(port, args.baud, timeout=1) as device:
             last_poll = 0.0
             while True:
-                # cek antrean konfigurasi dari dashboard tiap beberapa detik
                 if time.monotonic() - last_poll >= DOWNLINK_POLL_SECONDS:
                     last_poll = time.monotonic()
                     try:

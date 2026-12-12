@@ -1,12 +1,6 @@
 services:
   db:
-    # Build sendiri dari postgis/postgis + tambah extension timescaledb lewat
-    # apt (lihat infra/postgres/Dockerfile). SENGAJA tidak pakai image jadi
-    # "timescale/timescaledb-ha" - entrypoint kustomnya sering gagal chown
-    # folder data di Docker Desktop for Windows/WSL2 (error umum:
-    # "initdb: error: could not change permissions of directory").
-    # postgis/postgis pakai entrypoint standar docker-library/postgres yang
-    # sudah teruji jalan mulus di semua platform.
+    # Image Postgres dengan TimescaleDB dibuat di infra/postgres.
     build: ./infra/postgres
     container_name: silacak_db
     restart: always

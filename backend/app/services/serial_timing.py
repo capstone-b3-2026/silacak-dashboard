@@ -83,13 +83,13 @@ class TimingBuffer:
         cur = [e for e in ent if e["epoch"] == ent[-1]["epoch"]]  # hanya sejak base reboot terakhir
         out["n_epoch"] = len(cur)
         out["window_s"] = _r(cur[-1]["mono"] - cur[0]["mono"], 1)
-        # D_i relatif terhadap paket pertama; tunda ekstra = D_i - min(D)
+        # Tunda ekstra tiap paket dihitung relatif terhadap paket pertama.
         d = [(e["mono"] - cur[0]["mono"]) - (e["base_ms"] - cur[0]["base_ms"]) / 1000.0 for e in cur]
         base = min(d)
         extra = [x - base for x in d]
         pairs = [(y["mono"] - x["mono"], (y["base_ms"] - x["base_ms"]) / 1000.0) for x, y in zip(cur, cur[1:])]
         gaps = sorted(bg for _, bg in pairs if bg > 0)
-        # ambang "terkumpul" mengikuti laju paket: setengah selisih antarpaket yang lazim, paling besar CATCHUP_S
+        # Ambang mengikuti jeda paket yang umum, dengan batas CATCHUP_S.
         thr = min(CATCHUP_S, 0.5 * gaps[len(gaps) // 2]) if gaps else CATCHUP_S
         catch = [bg - rg for rg, bg in pairs if bg - rg > thr]  # seberapa jauh baca "mengejar" terima antar dua paket berurutan
         bl = [e["backlog"] for e in cur if e["backlog"] is not None]

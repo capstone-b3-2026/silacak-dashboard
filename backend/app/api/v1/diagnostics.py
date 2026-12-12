@@ -153,7 +153,7 @@ async def session_diagnostics(conn=Depends(get_db)):
             "stale": float(r["silent_s"]) > stale_after,
             "stale_after_s": _f(stale_after, 0),
         })
-    # stale_after_s tingkat atas = cadangan; ambang sebenarnya per sesi ada di sessions[].stale_after_s
+    # Nilai tingkat atas jadi ambang cadangan; tiap sesi bisa punya ambang sendiri.
     return {"stale_after_s": liveness.FALLBACK_S, "base_set": blat is not None, "sessions": out,
             "clock_check": clock_check.assess(await _recent_latencies(conn)),
             "packet_index": await schema.packet_index_exists(conn)}
@@ -182,7 +182,7 @@ async def packet_log(hiker_code: str, limit: int = Query(60, ge=1, le=500), conn
         "rssi_dbm": r["rssi_dbm"], "hop_count": r["hop_count"], "route_path": r["route_path"],
         "satellites": r["satellites"], "hdop": r["hdop"], "missing_since_previous": r["missing_since_previous"],
         "gps_valid": r["gps_valid"], "latency_s": _f(r["latency_s"]), "dist_to_base_m": _f(r["dist_m"], 0),
-        # tahap latensi di sisi laptop: baca serial -> masuk DB (NULL pada data lama)
+        # Selang waktu dari pembacaan serial sampai data masuk DB.
         "serial_read_at": r["serial_read_at"].isoformat() if r["serial_read_at"] else None,
         "read_to_db_s": _f((r["received_at"] - r["serial_read_at"]).total_seconds(), 3) if r["serial_read_at"] else None,
     } for r in rows]

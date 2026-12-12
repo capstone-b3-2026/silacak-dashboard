@@ -23,7 +23,6 @@ export function gpxDownloadUrl(hikerCode) {
   return `${BASE_URL}/gpx/${hikerCode}`;
 }
 
-// ── Setup lokasi / DEM / relay ──
 async function jsonOrThrow(res) {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.detail || `Error ${res.status}`);
@@ -59,7 +58,7 @@ export async function computeRelayPlan() {
   return jsonOrThrow(await fetch(`${BASE_URL}/sites/active/plan`, { method: "POST" }));
 }
 
-// Jarak 3D (profil penuh dari DEM) sepanjang base -> trail. Sekunder: horizontal dihitung instan di frontend.
+// Jarak 3D mengikuti profil elevasi DEM.
 export async function fetchTrailDistance3d(payload) {
   return jsonOrThrow(
     await fetch(`${BASE_URL}/sites/active/trail-distance`, {
@@ -89,7 +88,6 @@ export async function fetchCalibration({ sessionId = null, hours = 72, maxKm = n
 
 export const planGpxUrl = `${BASE_URL}/sites/active/plan.gpx`;
 
-// ── Perangkat LoRa ──
 export async function fetchDevices() {
   return jsonOrThrow(await fetch(`${BASE_URL}/devices`));
 }
@@ -103,7 +101,7 @@ export async function updateDevice(id, d) {
     await fetch(`${BASE_URL}/devices/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) })
   );
 }
-// Petakan relay ke posisi R<n> pada rencana lokasi (null = lepas). Data dashboard saja, tidak dikirim ke alat.
+// Atur posisi relay pada rencana lokasi.
 export async function setDevicePlanSlot(id, planSlot) {
   return jsonOrThrow(
     await fetch(`${BASE_URL}/devices/${id}/plan-slot`, {
@@ -118,7 +116,6 @@ export async function pushDevice(id) {
   return jsonOrThrow(await fetch(`${BASE_URL}/devices/${id}/push`, { method: "POST" }));
 }
 
-// -- Sesi pendakian (check-in / check-out / riwayat) --
 export async function fetchHikers() {
   return jsonOrThrow(await fetch(`${BASE_URL}/hikers`));
 }
@@ -145,7 +142,6 @@ export function sessionGpxUrl(sessionId) {
   return `${BASE_URL}/gpx/session/${sessionId}`;
 }
 
-// -- Geser relay manual (Setup aktif): kirim posisi semua relay urut R1..Rn, backend menilai ulang tiap link dari DEM --
 export async function saveRelayPositions(relays) {
   return jsonOrThrow(
     await fetch(`${BASE_URL}/sites/active/relays`, {
@@ -156,8 +152,7 @@ export async function saveRelayPositions(relays) {
   );
 }
 
-// ── Diagnostik link ──
-// Analisis penumpukan paket antara penerimaan radio di base dan pembacaan serial (backend/app/services/serial_timing.py).
+// Diagnostik link dan serial.
 export async function fetchSerialTiming() {
   return jsonOrThrow(await fetch(`${BASE_URL}/diagnostics/serial-timing`));
 }
@@ -170,7 +165,6 @@ export async function fetchPackets(hikerCode, limit = 300) {
   return jsonOrThrow(await fetch(`${BASE_URL}/diagnostics/${hikerCode}/packets?limit=${limit}`));
 }
 
-// ── Status base station (backend sudah punya, dipakai lencana di dashboard) ──
 export async function fetchBaseStatus() {
   return jsonOrThrow(await fetch(`${BASE_URL}/base/status`));
 }
@@ -183,11 +177,9 @@ export async function selectBasePort(port) {
   );
 }
 
-// ── Ekspor CSV, cadangan, folder data ──
 export function sessionCsvUrl(sessionId) {
   return `${BASE_URL}/export/session/${sessionId}.csv`;
 }
-// from / to: ISO string atau kosong (kosong = tanpa batas)
 export function rangeCsvUrl(from, to) {
   const q = new URLSearchParams();
   if (from) q.set("from", from);
@@ -203,12 +195,10 @@ export async function openDataFolder() {
   return jsonOrThrow(await fetch(`${BASE_URL}/export/open-data-folder`, { method: "POST" }));
 }
 
-// ── Baterai relay (baris CSV_RELAY_BATTERY dari base, dibaca backend ingest tertanam) ──
 export async function fetchRelayStatus() {
   return jsonOrThrow(await fetch(`${BASE_URL}/relays/status`));
 }
 
-// ── Pengaturan operator (ambang deteksi) ──
 export async function fetchAppConfig() {
   return jsonOrThrow(await fetch(`${BASE_URL}/app-config`));
 }

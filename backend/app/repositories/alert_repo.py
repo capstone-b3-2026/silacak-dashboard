@@ -11,9 +11,7 @@ async def get_active_alert(conn, session_id: int, alert_type: str):
 
 
 async def create_alert(conn, hiker_id: int, session_id: int, alert_type: str, meta: dict | None = None):
-    # WITH...INSERT lalu JOIN ke hikers biar hasilnya punya bentuk yang SAMA PERSIS kayak
-    # list_active_alerts() (ada hiker_code, bukan cuma hiker_id) - dipakai stagnant_detector
-    # buat broadcast lewat SSE, jadi alert live harus sama bentuknya dengan GET /alerts.
+    # Samakan bentuk hasilnya dengan list_active_alerts() untuk broadcast SSE.
     row = await conn.fetchrow(
         """
         WITH new_alert AS (

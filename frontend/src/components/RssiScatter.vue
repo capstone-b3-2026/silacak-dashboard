@@ -31,8 +31,7 @@ const props = defineProps({ packets: { type: Array, default: () => [] }, baseSet
 
 const W = 300, H = 150, L = 30, R = 8, T = 8, B = 16;
 
-// Hanya paket langsung (0 hop): untuk paket via relay, RSSI diukur di hop terakhir (relay → base),
-// bukan di jarak pendaki → base, jadi memasukkannya akan merusak kalibrasi.
+// Pakai paket langsung saja: RSSI relay diukur pada link relay ke base.
 const pts = computed(() =>
   props.packets
     .filter((p) => p.rssi_dbm != null && p.dist_to_base_m != null && p.dist_to_base_m > 0 && !p.hop_count)
@@ -58,8 +57,7 @@ const xTicks = computed(() => {
   return out;
 });
 
-// RSSI = a + b·log10(d)  →  n = −b/10  (kalau n ≈ 2 mendekati free space; hutan/medan biasanya 2.7–4)
-// σ = simpangan baku residual regresi yang sama → estimasi variansi shadowing log-normal (plan 11.2).
+// Model log-distance: kemiringan memberi eksponen path-loss, residual memberi nilai sigma.
 const fit = computed(() => {
   const v = pts.value.filter((p) => p.d >= 10);
   if (v.length < 5) return null;
@@ -71,7 +69,7 @@ const fit = computed(() => {
   if (!sxx) return null;
   const b = x.reduce((a, xi, i) => a + (xi - mx) * (y[i] - my), 0) / sxx;
   const a = my - b * mx;
-  // Residual terhadap garis tren = deviasi shadowing (dB). Penyebut n−2 karena dua parameter (a, b) sudah diestimasi.
+  // Dua parameter regresi sudah dihitung, jadi gunakan n - 2 untuk sigma.
   const sse = x.reduce((acc, xi, i) => acc + (y[i] - (a + b * xi)) ** 2, 0);
   const sigma = Math.sqrt(sse / (v.length - 2));
   const yMin = T, yMax = H - B;

@@ -1,6 +1,5 @@
 <template>
   <div class="base-bar floating" role="region" aria-label="Status base station dan suara alarm">
-    <!-- status base: warna + ikon + teks (tidak mengandalkan warna saja) -->
     <div class="bb-status" :class="view.tone" role="status" aria-live="polite" :title="view.hint">
       <span class="bb-dot" aria-hidden="true"></span>
       <span class="bb-icon" aria-hidden="true">{{ view.icon }}</span>
@@ -16,7 +15,6 @@
       :aria-expanded="open" aria-haspopup="dialog" @click="togglePorts"
     >Pilih port</button>
 
-    <!-- baterai relay (dari CSV_RELAY_BATTERY); tombol baru muncul setelah ada laporan -->
     <button
       v-if="relays.items.length"
       class="bb-btn" :class="{ low: relayAlert }" type="button"
@@ -26,7 +24,6 @@
 
     <span class="bb-sep" aria-hidden="true"></span>
 
-    <!-- suara alarm: browser memblokir bunyi sampai ada klik -->
     <button
       v-if="!sound.enabled" class="bb-btn warn" type="button"
       title="Browser memblokir suara sampai Anda menekan tombol ini. Tanpa ini alarm SOS hanya tampil visual."
@@ -36,7 +33,6 @@
       <svg class="bb-spk" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12" /></svg>
     </button>
 
-    <!-- pemilih port -->
     <div v-if="open" class="bb-pop" role="dialog" aria-label="Pilih port base station" @keydown.esc="open = false">
       <div class="bb-pop-h">
         <strong>Port base station</strong>
@@ -65,7 +61,6 @@
       </button>
     </div>
 
-    <!-- baterai relay -->
     <div v-if="openRelay" class="bb-pop" role="dialog" aria-label="Baterai relay" @keydown.esc="openRelay = false">
       <div class="bb-pop-h">
         <strong>Baterai relay</strong>
@@ -99,7 +94,6 @@ const openRelay = ref(false);
 onMounted(() => relays.start());
 onUnmounted(() => relays.stop());
 
-// state backend: off | unavailable | searching | ambiguous | connected | reconnecting
 const view = computed(() => {
   const s = store.status;
   if (store.unreachable) return { tone: "bad", icon: "✕", label: "Server tidak terjangkau", hint: "Dashboard tidak bisa menghubungi backend." };
@@ -123,10 +117,8 @@ const view = computed(() => {
   }
 });
 
-// POST /base/port ditolak backend (409) kalau ingest serial dimatikan, jadi tombolnya disembunyikan saat "off"/"unavailable"
 const canPick = computed(() => !!store.status?.enabled && ["searching", "ambiguous", "connected", "reconnecting"].includes(store.status.state));
 
-// Waktu paket terakhir: dari base kalau ada; kalau mode bridge luar, dari paket terbaru sesi aktif
 const lastAt = computed(() => {
   const own = store.status?.last_packet_at;
   if (own) return Date.parse(own);
@@ -156,7 +148,6 @@ function toggleRelays() {
   if (openRelay.value) open.value = false;
 }
 
-// Teks status sensor baterai relay (gauge_state dari firmware)
 const GAUGE_TEXT = {
   NO_DEVICE: "sensor baterai tidak terdeteksi",
   IO_ERROR: "sensor baterai error",
@@ -167,7 +158,6 @@ const GAUGE_TEXT = {
 };
 const relayRows = computed(() =>
   relays.items.map((r) => {
-    // umur laporan = umur saat diambil dari server + waktu yang berlalu sejak itu (tidak bergantung jam laptop)
     const ageMs = r.age_s * 1000 + (store.now - relays.fetchedAt);
     const silent = r.stale || ageMs > RELAY_STALE_MS;
     const ok = r.gauge_state === "OK" && r.battery_pct != null;
@@ -201,7 +191,7 @@ async function choose(port) {
 </script>
 
 <style scoped>
-/* bilah status: menempel di pojok kiri-bawah peta */
+/* Bilah status berada di kiri bawah peta. */
 .base-bar {
   bottom: var(--edge); left: calc(var(--lw) + 2 * var(--edge)); right: auto; margin: 0; width: fit-content; max-width: calc(100vw - var(--lw) - var(--rw) - 4 * var(--edge)); z-index: 30;
   display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-start; gap: 4px 8px;
@@ -214,13 +204,12 @@ async function choose(port) {
 .bb-status.ok .bb-dot { background: var(--green); }
 .bb-status.warn { color: var(--text); }
 .bb-status.warn .bb-dot { background: var(--amber); }
-/* Kegagalan koneksi base (terputus/USB/tak terjangkau) = PERINGATAN operasional, bukan SOS.
-   Pakai amber, bukan merah (merah = SOS saja). Tetap menonjol dengan latar penuh + ikon. */
+/* Status base memakai amber; merah khusus untuk SOS. */
 .bb-status.bad { background: var(--amber); color: var(--on-amber); padding: 2px 8px; }
 .bb-status.bad .bb-dot { background: var(--on-amber); }
 .bb-status.off { color: var(--text-2); }
 .bb-icon { display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; line-height: 1; }
-/* titik kecil cukup untuk state biasa; saat "bad" ikon sudah cukup kuat jadi titik disembunyikan agar tidak dobel */
+/* Ikon sudah menandai status buruk, jadi titiknya disembunyikan. */
 .bb-status.bad .bb-dot { display: none; }
 .bb-port { font-weight: 600; opacity: 0.9; font-size: 11px; }
 .bb-last { color: var(--text-2); font-size: 11px; line-height: 1.2; white-space: nowrap; }

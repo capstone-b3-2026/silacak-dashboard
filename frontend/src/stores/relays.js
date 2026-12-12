@@ -1,13 +1,12 @@
 import { defineStore } from "pinia";
 import { fetchRelayStatus } from "../services/api";
 
-// Batas "baterai rendah" untuk lencana. Hanya penanda peringatan (amber); merah dipakai khusus SOS.
+// Batas baterai rendah; warna merah khusus untuk SOS.
 export const RELAY_LOW_PCT = 20;
-// Relay melapor ~tiap 30 dtk; 120 dtk tanpa laporan = tidak terdengar (sama dengan `stale` di backend).
+// Relay melapor sekitar tiap 30 detik.
 export const RELAY_STALE_MS = 120000;
 
-// Baterai relay: hanya MEMBACA /relays/status berkala. Kosong = belum ada laporan (relay belum menyala,
-// atau data masuk lewat bridge luar yang belum membaca baris CSV_RELAY_BATTERY).
+// Daftar kosong berarti belum ada laporan baterai relay.
 export const useRelayStore = defineStore("relays", {
   state: () => ({ items: [], fetchedAt: Date.now(), error: null, _poll: null }),
   actions: {

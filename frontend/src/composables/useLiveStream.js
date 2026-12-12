@@ -1,10 +1,6 @@
 import { onMounted, onUnmounted } from "vue";
 
-/**
- * Konsumsi SSE dari /api/v1/stream. EventSource browser sudah handle
- * auto-reconnect bawaan, tapi kita tambah retry manual juga buat
- * jaga-jaga kalau backend sempat restart.
- */
+/** Mengelola koneksi SSE dashboard ke backend. */
 export function useLiveStream(onMessage) {
   let source = null;
 

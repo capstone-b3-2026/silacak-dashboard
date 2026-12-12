@@ -1,13 +1,4 @@
-"""Seluruh skema dibuat/dimigrasi di sini saat backend start (idempotent), jadi
-backend bisa jalan di PostgreSQL polos (mode portable tanpa Docker) maupun di
-Docker Compose. Tidak ada extension wajib:
-
-- PostGIS TIDAK dipakai. Posisi disimpan sebagai tipe bawaan `point` (x = lon, y = lat)
-  dan jarak dihitung Haversine lewat fungsi SQL `geo_dist_m` (sesuai C-251 sec. 2.6.3).
-  DB lama dengan kolom `geography` dimigrasi otomatis (butuh PostGIS yang masih terpasang).
-- TimescaleDB OPSIONAL. Kalau extension-nya tersedia, `positions` dijadikan hypertable
-  (profil server); kalau tidak, tabel biasa (profil basecamp). Lihat ensure_schema().
-"""
+"""Buat dan migrasikan skema database saat backend dimulai."""
 import logging
 
 log = logging.getLogger("silacak.schema")
@@ -42,9 +33,8 @@ CREATE TABLE IF NOT EXISTS alerts (
 );
 CREATE INDEX IF NOT EXISTS idx_alerts_hiker_status ON alerts (hiker_id, status);
 
--- Data time-series. location = point(lon, lat); NULL = paket tanpa GPS fix.
--- Kolom radio persis sesuai baris CSV_DATA dari base_real.cpp / base_optimized.cpp.
--- battery_pct: firmware saat ini TIDAK mengirim baterai -> selalu NULL (wajar).
+-- Data posisi; location bernilai NULL jika paket tidak punya GPS fix.
+-- Field radio mengikuti format CSV_DATA.
 CREATE TABLE IF NOT EXISTS positions (
     hiker_id                INTEGER NOT NULL REFERENCES hikers(id),
     session_id              INTEGER REFERENCES hiking_sessions(id),
@@ -64,8 +54,7 @@ CREATE TABLE IF NOT EXISTS positions (
 );
 CREATE INDEX IF NOT EXISTS idx_positions_hiker_time ON positions (hiker_id, recorded_at DESC);
 
--- Jarak dua titik (meter), rumus Haversine, bola bumi radius rata-rata 6371008.8 m.
--- Selisih terhadap jarak spheroid WGS84 (ex-PostGIS) < ~0.5%, kira-kira beberapa meter per km.
+-- Jarak dua titik dalam meter dengan rumus Haversine.
 CREATE OR REPLACE FUNCTION geo_dist_m(p1 point, p2 point) RETURNS float8 AS $$
     SELECT CASE WHEN p1 IS NULL OR p2 IS NULL THEN NULL ELSE
         2 * 6371008.8 * asin(least(1.0, sqrt(
@@ -77,7 +66,7 @@ CREATE OR REPLACE FUNCTION geo_dist_m(p1 point, p2 point) RETURNS float8 AS $$
 $$ LANGUAGE sql IMMUTABLE;
 """
 
-# DB lama (sebelum PostGIS dibuang): kolom geography -> point. Idempotent: no-op kalau sudah point.
+# Migrasi kolom location lama dari geography ke point.
 MIGRATE_GEOGRAPHY_SQL = """
 DO $$
 BEGIN
@@ -118,13 +107,11 @@ CREATE TABLE IF NOT EXISTS devices (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Relay: dipasang di posisi R<n> pada rencana lokasi (plan.relays[].n). Data DASHBOARD saja (tidak dikirim ke alat),
--- dipakai untuk menggambar rute paket di peta: firmware menulis rute sebagai ID node relay mentah ("R5>R6").
+-- Posisi relay pada rencana lokasi, hanya untuk tampilan dashboard.
 ALTER TABLE devices ADD COLUMN IF NOT EXISTS plan_slot INTEGER;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_devices_plan_slot ON devices (plan_slot) WHERE plan_slot IS NOT NULL;
 
--- Antrean perintah ke hardware. Dashboard cuma MENULIS ke sini; yang benar-benar
--- ngirim ke alat adalah bridge serial (lihat reference-for-hardware-team).
+-- Antrean konfigurasi yang dibaca bridge serial.
 CREATE TABLE IF NOT EXISTS device_commands (
     id          SERIAL PRIMARY KEY,
     device_id   INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
@@ -136,30 +123,24 @@ CREATE TABLE IF NOT EXISTS device_commands (
 );
 CREATE INDEX IF NOT EXISTS idx_device_commands_status ON device_commands (status, id);
 
--- ══════════════════════════════════════════════════════════════
--- SESI PENDAKIAN. Alat (H01, H02, ..) permanen; yang berganti adalah sesinya:
--- satu sesi = satu perjalanan satu pendaki. Jejak, GPX, dan deteksi SOS dihitung
--- per sesi, jadi alat yang dipinjamkan lagi mulai dari jejak kosong.
--- ══════════════════════════════════════════════════════════════
+-- Data kontak dan status sesi pendakian.
 ALTER TABLE hiking_sessions ADD COLUMN IF NOT EXISTS full_name TEXT;
 ALTER TABLE hiking_sessions ADD COLUMN IF NOT EXISTS phone_number TEXT;
 ALTER TABLE hiking_sessions ADD COLUMN IF NOT EXISTS emergency_contact TEXT;
--- TRUE = sesi dibuka otomatis karena alat mengirim data padahal belum di-check-in
+-- TRUE jika sesi dibuat otomatis sebelum check-in.
 ALTER TABLE hiking_sessions ADD COLUMN IF NOT EXISTS auto_opened BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS session_id INTEGER REFERENCES hiking_sessions(id);
 
--- Sebelum indeks unik dibuat: kalau ada >1 sesi 'active' per alat (data lama), sisakan yang terbaru.
+-- Jika data lama punya beberapa sesi aktif, pertahankan yang terbaru.
 UPDATE hiking_sessions SET status = 'completed', checked_out_at = COALESCE(checked_out_at, now())
 WHERE status = 'active'
   AND id NOT IN (SELECT MAX(id) FROM hiking_sessions WHERE status = 'active' GROUP BY hiker_id);
 
--- satu alat hanya boleh punya satu sesi aktif
+-- Satu pendaki hanya boleh punya satu sesi aktif.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_active_session_per_hiker ON hiking_sessions (hiker_id) WHERE status = 'active';
 CREATE INDEX IF NOT EXISTS idx_positions_session_time ON positions (session_id, recorded_at DESC);
 
--- Migrasi data lama (sebelum ada sesi): tiap alat yang punya posisi tanpa sesi dibungkus jadi satu sesi.
--- Kalau alatnya masih hidup (data < 15 menit lalu) sesinya dibiarkan AKTIF supaya pendaki yang
--- sedang di gunung saat upgrade tidak kehilangan jejaknya di dashboard.
+-- Kaitkan posisi lama yang belum punya sesi; data terbaru tetap aktif.
 DO $$
 DECLARE r RECORD; sid INTEGER;
 BEGIN
@@ -183,9 +164,7 @@ BEGIN
     END LOOP;
 END $$;
 
--- Setiap posisi baru OTOMATIS ditempel ke sesi aktif alatnya, apa pun jalur masuknya
--- (bridge serial, seed, impor CSV). Kalau belum ada sesi aktif, sesi dibuka otomatis dan
--- ditandai "belum check-in": data tidak pernah dibuang dan pendaki tidak pernah tersembunyi.
+-- Kaitkan posisi baru ke sesi aktif atau buat sesi otomatis jika belum ada.
 CREATE OR REPLACE FUNCTION assign_position_session() RETURNS trigger AS $$
 DECLARE sid INTEGER;
 BEGIN
@@ -209,7 +188,7 @@ DROP TRIGGER IF EXISTS trg_assign_session ON positions;
 CREATE TRIGGER trg_assign_session BEFORE INSERT ON positions
     FOR EACH ROW EXECUTE FUNCTION assign_position_session();
 
--- Paket TANPA GPS fix tetap disimpan (bahan PDR & indikator "GPS invalid / lokasi terakhir").
+-- Simpan paket tanpa GPS fix untuk PDR dan status lokasi terakhir.
 ALTER TABLE positions ALTER COLUMN location DROP NOT NULL;
 ALTER TABLE positions ADD COLUMN IF NOT EXISTS gps_valid BOOLEAN;        -- NULL = data lama (anggap valid kalau ada lokasi)
 ALTER TABLE positions ADD COLUMN IF NOT EXISTS gps_flags TEXT;           -- mentah dari firmware, buat diselidiki
@@ -219,7 +198,7 @@ ALTER TABLE positions ADD COLUMN IF NOT EXISTS rtt_ms INTEGER;           -- RTT 
 ALTER TABLE positions ADD COLUMN IF NOT EXISTS sos BOOLEAN NOT NULL DEFAULT FALSE;  -- tombol SOS pendaki aktif saat paket ini dikirim (field ke-20 CSV_DATA)
 ALTER TABLE positions ADD COLUMN IF NOT EXISTS serial_read_at TIMESTAMPTZ;  -- saat baris serial DIBACA laptop (received_at = saat masuk DB); NULL = data lama
 
--- sama dengan versi di init.sql + session_id (dipakai dashboard buat tahu kalau sesi berganti)
+-- Sertakan session_id agar dashboard bisa mendeteksi pergantian sesi.
 CREATE OR REPLACE FUNCTION notify_position_insert() RETURNS trigger AS $$
 DECLARE
     v_hiker_code TEXT;
@@ -256,13 +235,8 @@ CREATE TRIGGER trg_notify_position
     AFTER INSERT ON positions
     FOR EACH ROW EXECUTE FUNCTION notify_position_insert();
 
--- Satu paket radio = satu baris. Kunci: (pendaki, nomor urut firmware, jam GPS, status SOS). Paket ganda (relay + jalur
--- langsung, tulis ulang serial, dsb.) ditolak lewat ON CONFLICT DO NOTHING di kode simpan, jadi tidak ikut terhitung
--- sebagai "diterima" di PDR dan tidak memicu NOTIFY/SSE dua kali. `sos` ikut kunci supaya pergantian status SOS pada
--- nomor urut + jam yang sama tidak hilang. recorded_at ada di kunci (syarat hypertable TimescaleDB).
--- NULL sequence / paket tanpa jam GPS (recorded_at = waktu terima) tidak bisa dideduplikasi dan tetap tersimpan.
--- Bila DB lama sudah berisi paket ganda, indeks TIDAK dibuat (tidak ada data yang dihapus otomatis): jalankan
--- scripts/dedupe_positions.py lalu mulai ulang backend.
+-- Tolak paket ganda berdasarkan pendaki, urutan, waktu, dan status SOS.
+-- Jika data lama punya duplikat, indeks tidak dibuat; jalankan scripts/dedupe_positions.py.
 DO $$
 BEGIN
     CREATE UNIQUE INDEX IF NOT EXISTS uq_positions_packet ON positions (hiker_id, sequence, recorded_at, sos);
@@ -272,7 +246,7 @@ END $$;
 """
 
 
-# Data pendukung dari base (bukan posisi pendaki): baterai relay, RSSI per hop, riwayat reboot pendaki.
+# Data pendukung dari base: baterai relay, RSSI per hop, dan reboot node.
 RELAY_STATUS_SQL = """
 CREATE TABLE IF NOT EXISTS relay_status (
     id             BIGSERIAL PRIMARY KEY,

@@ -1,13 +1,12 @@
 import { defineStore } from "pinia";
 import { fetchDiagnostics, fetchPackets, fetchSerialTiming } from "../services/api";
 
-// Diagnostik link per sesi aktif (PDR, latency, node basi, jarak ke base) + packet log pendaki terpilih.
-// Polling ringan: dashboard lokal, dan indikator "basi" memang perlu dihitung ulang berkala.
+// Diagnostik link dan paket untuk sesi aktif.
 export const useDiagnosticsStore = defineStore("diagnostics", {
   state: () => ({ sessions: {}, staleAfterS: 120, baseSet: false, packets: [], packetsFor: null, trend: [], trendFor: null, clock: null, serialTiming: null, packetIndex: true }),
   getters: {
     list: (s) => Object.values(s.sessions).sort((a, b) => a.hiker_code.localeCompare(b.hiker_code)),
-    // PDR gabungan semua sesi aktif: total diterima / (diterima + hilang), paket pertama tiap sesi = jangkar.
+    // Paket pertama tiap sesi menjadi titik awal perhitungan PDR.
     pdrOverall() {
       let got = 0, lost = 0;
       for (const d of this.list) { got += Math.max(d.received - 1, 0); lost += d.missing; }
@@ -39,13 +38,12 @@ export const useDiagnosticsStore = defineStore("diagnostics", {
           this.trendFor = selectedCode;
         } else {
           this.packets = [];
-          // Tren sinyal & tunda data di Ruang Kerja tetap terisi walau belum ada pendaki dipilih (pakai pendaki aktif pertama).
+          // Tampilkan tren pendaki aktif pertama jika belum ada pilihan.
           const code = this.list[0]?.hiker_code ?? null;
           this.trend = code ? await fetchPackets(code, 60) : [];
           this.trendFor = code;
         }
       } catch (e) {
-        /* backend sedang restart: coba lagi di tick berikutnya */
       }
     },
   },

@@ -7,7 +7,6 @@
     <button v-if="sosAlerts.length > 1" class="sos-ack-all" @click="acknowledgeAll">
       Tandai semua sudah ditangani ({{ sosAlerts.length }})
     </button>
-    <!-- suara diblokir browser: alarm tampil visual saja sampai tombol ini ditekan -->
     <button v-if="alarmActive && !sound.enabled" class="sos-sound" @click="enableSound">
       Suara alarm diblokir browser. Klik di sini untuk mengaktifkan
     </button>
@@ -22,8 +21,6 @@
       </div>
     </transition-group>
 
-    <!-- "di luar jalur" (OFF_TRAIL): peringatan AMBER, bukan SOS merah, dan TIDAK bisa disenyapkan manual
-         (hilang sendiri saat pendaki kembali masuk perimeter). Ditampilkan seperti kartu "tidak terdengar". -->
     <transition-group name="drop" tag="div" class="sos-list">
       <div v-for="a in offTrailAlerts" :key="`offtrail-${a.id}`" class="sos-card warn" role="alert">
         <span class="sos-icon">Jalur</span>
@@ -35,7 +32,6 @@
       </div>
     </transition-group>
 
-    <!-- node tidak terdengar: dihitung dari diagnostik link (data yang sudah ada), bukan alarm baru di backend -->
     <transition-group name="drop" tag="div" class="sos-list">
       <div v-for="n in silentNodes" :key="`silent-${n.hiker_code}`" class="sos-card warn" role="alert">
         <span class="sos-icon">Sinyal</span>
@@ -48,7 +44,6 @@
       </div>
     </transition-group>
 
-    <!-- baterai rendah: aktif otomatis begitu firmware mengirim battery_pct (sekarang masih kosong) -->
     <transition-group name="drop" tag="div" class="sos-list">
       <div v-for="b in lowBattery" :key="`bat-${b.code}`" class="sos-card warn" role="alert">
         <span class="sos-icon">Baterai</span>
@@ -73,8 +68,7 @@ import { alertLabel } from "../utils/alerts";
 const alertStore = useAlertStore();
 const hikerStore = useHikerStore();
 const diagStore = useDiagnosticsStore();
-// Hanya alarm SOS (merah) yang memicu pil/kartu merah, bunyi, dan notifikasi. OFF_TRAIL (amber) dipisah:
-// merah = SOS saja (lihat .kiro/steering/conventions.md). OFF_TRAIL tampil amber, tanpa bunyi SOS.
+// OFF_TRAIL tampil sebagai peringatan terpisah dan tidak memicu bunyi SOS.
 const sosAlerts = computed(() => alertStore.alerts.filter((a) => a.alert_type !== "OFF_TRAIL"));
 const offTrailAlerts = computed(() => alertStore.alerts.filter((a) => a.alert_type === "OFF_TRAIL"));
 function fmtTime(ts) {
@@ -82,17 +76,13 @@ function fmtTime(ts) {
   return new Date(ts).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
 }
 
-// Minta izin notifikasi browser sekali di awal. Kalau ditolak/gak
-// didukung ya gapapa, overlay + bunyi di bawah tetap jalan sebagai
-// fallback (overlay ini gak bergantung sama Notification API).
+// Notifikasi browser bersifat tambahan; kartu alarm tetap tampil jika izin ditolak.
 if (typeof Notification !== "undefined" && Notification.permission === "default") {
   Notification.requestPermission();
 }
 
 let knownIds = new Set();
 
-// Pola Morse SOS (... --- ...) sama persis seperti sebelumnya, kini lewat pemutar bersama (useAlarmSound)
-// yang memanggil resume() dan melacak status "suara aktif / diblokir".
 function beep() {
   play("sos");
 }
@@ -107,8 +97,7 @@ function notifyBrowser(alert) {
   });
 }
 
-// Alarm SOS yang belum ditangani diulang tiap 5 menit (bunyi + notifikasi browser) sampai di-dismiss/ditandai
-// ditangani, atau sampai SOS dibatalkan dari alat (kartu hilang). Begitu daftar kosong, pengulangan berhenti.
+// Ulangi pengingat SOS yang belum ditangani tiap 5 menit.
 const REPEAT_MS = 5 * 60 * 1000;
 let repeatTimer = null;
 function stopRepeat() {
@@ -129,11 +118,7 @@ function startRepeat() {
   repeatTimer = setInterval(repeatAlarm, REPEAT_MS);
 }
 
-// Trigger beep + notifikasi HANYA buat alert yang BENERAN baru terjadi (ditandai _live oleh alertStore:
-// datang lewat SSE, atau baru ketahuan lewat sinkronisasi berkala setelah muat awal).
-// Alarm yang sudah ACTIVE di database saat dashboard dibuka (muat awal) tetap TAMPIL sebagai kartu supaya
-// operator tidak melewatkan SOS yang belum ditangani, tapi tidak membunyikan alarm / notifikasi browser.
-// Sebelumnya knownIds kosong saat muat awal, sehingga semua alarm lama dianggap "baru" -> bunyi + notifikasi.
+// Bunyi hanya untuk alarm baru; alarm yang sudah aktif tetap tampil tanpa bunyi saat halaman dibuka.
 watch(
   sosAlerts,
   (alerts) => {
@@ -146,16 +131,13 @@ watch(
       }
     }
     knownIds = new Set(alerts.map((a) => a.id));
-    // ada alarm belum ditangani -> jaga timer 5 menit (diulang dari nol saat ada SOS baru); kosong -> hentikan
     if (!alerts.length) stopRepeat();
     else if (fresh || !repeatTimer) startRepeat();
   },
   { deep: true, immediate: true }
 );
 
-// Jaring pengaman: siaran SSE tidak diulang bila koneksi sempat putus (backend restart, laptop sleep, dsb.),
-// sehingga SOS yang terjadi saat itu tidak pernah muncul sampai halaman di-refresh. Sinkronkan daftar alarm
-// dari server tiap 10 detik; alarm yang baru ketahuan di sini ditandai _live dan dibunyikan.
+// Sinkronkan berkala untuk menangkap alarm yang terlewat saat SSE terputus.
 let syncTimer = null;
 onMounted(() => {
   syncTimer = setInterval(() => alertStore.sync(), 10000);
@@ -165,14 +147,14 @@ onBeforeUnmount(() => {
   stopRepeat();
 });
 
-// SOS dibatalkan dari alat (payload posisi terbaru sos=false) -> kartu SOS di dashboard otomatis hilang.
+// Hilangkan kartu SOS saat paket terbaru menyatakan SOS sudah mati.
 watch(
   [() => hikerStore.hikers, () => alertStore.alerts.length],
   () => alertStore.cancelBySosFlag(hikerStore.hikers),
   { deep: true }
 );
 
-// ── alarm "node tidak terdengar" & "baterai rendah" (turunan dari data yang sudah ada) ──
+// Peringatan turunan dari diagnostik dan data baterai.
 const muted = reactive({}); // kode alat -> true = disenyapkan sampai terdengar lagi
 const LOW_BATT_PCT = 20; // sama dengan batas merah indikator baterai di panel pemantauan
 
@@ -192,7 +174,7 @@ function fmtAge(s) {
   return s >= 3600 ? `${Math.floor(s / 3600)} jam` : s >= 60 ? `${Math.floor(s / 60)} menit` : `${Math.round(s)} detik`;
 }
 
-// bunyi sekali saat node BARU menjadi tidak terdengar / baterai BARU turun di bawah batas
+// Bunyi saat node mulai tidak terdengar atau baterainya turun.
 let knownSilent = new Set();
 watch(
   () => diagStore.list.map((d) => `${d.hiker_code}:${d.stale}`).join("|"),
@@ -214,13 +196,12 @@ watch(
 );
 
 function acknowledgeAll() {
-  // Hanya alarm SOS yang bisa di-"tandai ditangani". OFF_TRAIL tidak pernah disenyapkan manual.
   [...sosAlerts.value].forEach((a) => alertStore.acknowledge(a.id));
 }
 </script>
 
 <style scoped>
-/* tumpukan alarm: pojok kiri-atas area peta. Kartu berbentuk BARIS (ikon | teks | tombol) agar hemat tempat */
+/* Tumpukan alarm di kiri atas peta. */
 .sos-stack {
   position: fixed;
   top: calc(var(--top) + 12px);
@@ -252,7 +233,7 @@ function acknowledgeAll() {
 }
 .sos-sound:hover { background: var(--btn-alt-hover); border-color: var(--btn-alt-hover); }
 
-/* kartu alarm (baris): bingkai merah untuk SOS; peringatan non-SOS memakai garis netral tipis tanpa bingkai warna */
+/* SOS memakai bingkai merah; peringatan lain memakai bingkai netral. */
 .sos-card {
   pointer-events: auto; display: flex; align-items: center; flex-wrap: nowrap; gap: 10px;
   background: var(--panel-2); color: var(--text); border: 2px solid var(--red); border-radius: 10px;
@@ -264,8 +245,7 @@ function acknowledgeAll() {
   font-size: 11px; font-weight: 800; flex-shrink: 0; background: var(--red); color: #fff;
   border-radius: 999px; padding: 5px 8px; line-height: 1;
 }
-/* Kartu "tidak terdengar"/"baterai rendah" = peringatan, ikon oranye-amber (bukan oranye-trail --accent,
-   dan bukan merah SOS). SOS asli di kartu non-.warn tetap merah. */
+/* Peringatan memakai amber, terpisah dari warna SOS dan jalur. */
 .sos-card.warn .sos-icon { background: var(--amber); color: var(--on-amber); border-radius: 6px; }
 .sos-text { display: flex; flex-direction: column; font-size: 12px; line-height: 1.35; flex: 1; min-width: 0; color: var(--text-2); }
 .sos-text strong { font-size: 13px; color: var(--text); }

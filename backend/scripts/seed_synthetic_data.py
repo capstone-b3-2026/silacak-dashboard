@@ -1,23 +1,4 @@
-"""
-Generator data sintetis buat development dashboard SiLacak, dipakai
-selama hardware LoRa masih dalam pengembangan.
-
-Simulasi 3 pendaki:
-- H01, H02 : bergerak pelan-pelan sepanjang jalur dummy
-- H03      : SENGAJA dikunci diam di satu titik, buat nge-test
-             apakah Auto-SOS "stagnan" beneran ke-trigger.
-
-Cara pakai:
-    cd backend
-    pip install asyncpg   # kalau belum ada, atau tinggal jalanin di
-                           # dalam container backend yang sudah py deps-nya
-    python scripts/seed_synthetic_data.py
-
-Otomatis ngikut lokasi aktif di dashboard (halaman Setup):
-- jalur simulasi  = trail yang digambar di Setup (kalau belum ada: TRAIL_WAYPOINTS di bawah)
-- elevasi         = dibaca dari DEM (TIF) lokasi aktif, jadi cocok sama peta 3D
-Jadi ganti TIF / gambar trail baru nggak perlu edit file ini lagi.
-"""
+"""Buat data sintetis untuk mencoba dashboard tanpa perangkat."""
 
 import asyncio
 import json
@@ -28,25 +9,12 @@ from datetime import datetime, timedelta, timezone
 
 import asyncpg
 
-# Kalau dijalankan lewat `docker compose exec backend ...`, DATABASE_URL
-# sudah otomatis ke-inject dari backend/.env (host "db"). Fallback ke
-# localhost cuma buat jaga-jaga kalau script ini dijalankan langsung di
-# host (bukan di dalam container).
+# Di luar Docker, koneksi memakai localhost sebagai nilai bawaan.
 DATABASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql://silacak:silacak@localhost:5432/silacak"
 )
 
-# Perkiraan kasar jalur Bukit Klangon (Kalitengah Lor, Glagaharjo,
-# Cangkringan, Sleman) berdasarkan titik yang tersedia di direktori
-# trail online - BUKAN hasil digitasi GPX asli, jarak & bentuknya cuma
-# ilustrasi kasar.
-#
-# GANTI ini klo udh sempat jalan/naik ke lokasi bawa app GPS logger
-# (Google Maps "record path", OsmAnd, atau Gaia GPS) - satu file .gpx
-# hasil rekaman itu bisa dipake deh buat 3 hal sekaligus: (1) waypoint
-# simulasi yang jauh lebih akurat di sini, (2) nentuin bounding box
-# buat clip DEM & download tile basemap, (3) jadi ground-truth buat
-# validasi akurasi GPS node asli nanti (fitur Node Diagnostics).
+# Jalur perkiraan untuk simulasi, bukan hasil rekaman GPX.
 TRAIL_WAYPOINTS = [
     (-7.5850, 110.4500),  # perkiraan area parkir/start
     (-7.5825, 110.4515),
@@ -56,10 +24,7 @@ TRAIL_WAYPOINTS = [
     (-7.5772, 110.4546),  # titik viewpoint/puncak (AllTrails pin)
 ]
 
-# Elevasi kasar tiap waypoint di atas (meter) - perkiraan garis naik
-# landai khas jalur pendakian, BUKAN data DEM asli. Dipasangkan index-nya
-# sama TRAIL_WAYPOINTS. Ganti begitu ada data GPX/DEM asli (lihat catatan
-# di atas).
+# Elevasi perkiraan untuk tiap waypoint, dipakai jika DEM tidak tersedia.
 ELEVATION_WAYPOINTS = [1150, 1280, 1420, 1560, 1680, 1750]
 
 HIKERS = [
@@ -88,7 +53,7 @@ async def ensure_hikers(conn) -> dict[str, int]:
     return ids
 
 
-# ── konteks lokasi aktif (diisi di main) ─────────────────────────────
+# Konteks lokasi aktif, diisi saat main dijalankan.
 ROUTE: list[tuple[float, float]] = list(TRAIL_WAYPOINTS)
 ROUTE_FALLBACK_ELEV: list[float] | None = list(ELEVATION_WAYPOINTS)
 DEM = None  # DemSampler | None
@@ -99,7 +64,7 @@ class DemSampler:
     """Elevasi bilinear dari dem.tif hasil upload (EPSG:4326, dinormalisasi backend)."""
 
     def __init__(self, path: str):
-        import rasterio  # import di sini biar script tetap jalan (tanpa DEM) kalau rasterio nggak ada
+        import rasterio  # Opsional jika simulasi memakai DEM.
 
         with rasterio.open(path) as src:
             self.a = src.read(1).astype("float64")
@@ -125,7 +90,7 @@ def _seg_m(p1, p2) -> float:
 
 
 async def load_site_context(conn) -> None:
-    """Ambil trail + DEM dari lokasi aktif. Semua opsional: kalau nggak ada, pakai nilai bawaan."""
+    """Muat jalur dan DEM dari lokasi aktif jika tersedia."""
     global ROUTE, ROUTE_FALLBACK_ELEV, DEM, _cum
     row = await conn.fetchrow(
         "SELECT id, name, trail FROM sites WHERE is_active AND status='ready' ORDER BY id DESC LIMIT 1"
@@ -175,7 +140,7 @@ def interpolate(progress: float) -> tuple[float, float, float | None]:
     else:
         elevation = None
 
-    # jitter kecil biar nggak persis satu garis lurus (mirip noise GPS asli)
+    # Tambahkan sedikit variasi agar titik simulasi tidak membentuk garis lurus.
     jitter = 0.00003
     return (
         lat + random.uniform(-jitter, jitter),
@@ -217,8 +182,7 @@ async def insert_position(
         route,
         sats,
         hdop,
-        # recorded_at dibuat sedikit lebih lama dari received_at supaya
-        # nanti latency (received_at - recorded_at) nggak selalu 0
+        # Beri selisih kecil agar nilai latensi simulasi tidak selalu nol.
         now - timedelta(milliseconds=random.randint(300, 2500)),
         now,
     )
@@ -233,7 +197,7 @@ async def main() -> None:
     direction = {h["hiker_code"]: 1 for h in HIKERS}  # +1 naik, -1 turun
     seq = {h["hiker_code"]: 0 for h in HIKERS}
 
-    # H03 dikunci di satu titik tetap dari awal (simulasi stagnan)
+    # H03 tetap di satu titik untuk menguji deteksi pendaki diam.
     frozen_progress = 0.3
     frozen_point = interpolate(frozen_progress)
 

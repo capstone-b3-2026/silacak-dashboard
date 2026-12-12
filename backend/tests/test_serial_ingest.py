@@ -10,7 +10,7 @@ import tempfile
 import types
 import unittest
 
-# stub minimal HANYA kalau paket aslinya tidak terpasang (di mesin dev/CI paket asli dipakai)
+# Pakai stub hanya jika dependensi belum terpasang.
 try:
     import asyncpg  # noqa: F401
 except ImportError:
@@ -105,7 +105,7 @@ class Ingest(unittest.TestCase):
     def test_urutan_argumen_sesuai_kolom(self):
         self.run_async(self.ing._handle_line(FIX))
         (_, sql, a), = self.inserts()
-        # $1 hiker_id, $2 lon, $3 lat, $4 elevation, ... (lihat INSERT di _store)
+        # Urutan parameter mengikuti INSERT posisi.
         self.assertEqual(a[0], 77)
         self.assertAlmostEqual(a[1], 110.4001234)   # lon
         self.assertAlmostEqual(a[2], -7.5912345)    # lat
@@ -147,7 +147,7 @@ class Ingest(unittest.TestCase):
         self.assertEqual(a[19], t)                       # $20 serial_read_at = saat baris DIBACA, bukan saat insert
         self.assertIn("ON CONFLICT DO NOTHING", sql)
         self.assertEqual((self.ing.status()["packets_received"], self.ing.status()["packets_duplicate"]), (1, 0))
-        # DB menjawab "INSERT 0 0" (ditolak indeks unik) -> dihitung ganda, BUKAN diterima
+        # INSERT 0 0 berarti paket ditolak indeks unik.
         orig = FakeConn.execute
 
         async def dup(self_, sql, *args):

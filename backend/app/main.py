@@ -47,7 +47,7 @@ app.include_router(app_config.router, prefix="/api/v1")
 app.include_router(retention.router, prefix="/api/v1")
 app.include_router(export.router, prefix="/api/v1")
 
-# Tile elevasi hasil upload DEM disajikan langsung dari folder data/sites
+# Sajikan tile elevasi yang sudah diunggah.
 os.makedirs(sites.SITES_DIR, exist_ok=True)
 app.mount("/api/v1/site-files", StaticFiles(directory=sites.SITES_DIR), name="site-files")
 
@@ -71,8 +71,7 @@ async def on_startup() -> None:
     async with database.pool.acquire() as conn:
         has_timescale = await ensure_schema(conn)
         log.info("Skema siap (TimescaleDB: %s)", "aktif" if has_timescale else "tidak dipakai")
-        # Proses DEM yang sedang jalan waktu backend mati tidak akan pernah selesai -> tandai error,
-        # biar tidak "memproses" selamanya di UI.
+        # Tandai proses DEM yang terputus saat backend restart.
         await conn.execute(
             "UPDATE sites SET status='error', message='Proses terputus karena backend restart. Upload ulang.' "
             "WHERE status='processing'"
@@ -131,8 +130,7 @@ def _mount_frontend() -> None:
     if not os.path.isfile(index):
         log.warning("FRONTEND_DIR=%s tidak berisi index.html; dashboard tidak disajikan.", root)
         return
-    # Windows: mimetypes membaca registri dan sering salah ('.js' -> text/plain) sehingga browser menolak
-    # menjalankan module script (halaman kosong). Tetapkan eksplisit.
+    # Tetapkan MIME type agar file frontend dikenali dengan benar di Windows.
     for mime, ext in (("application/javascript", ".js"), ("application/javascript", ".mjs"),
                       ("text/css", ".css"), ("image/svg+xml", ".svg"), ("application/wasm", ".wasm")):
         mimetypes.add_type(mime, ext)

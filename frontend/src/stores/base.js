@@ -1,8 +1,7 @@
 import { defineStore } from "pinia";
 import { fetchBasePorts, fetchBaseStatus, selectBasePort } from "../services/api";
 
-// Status base station (USB serial) untuk lencana di dashboard. Hanya MEMBACA /base/status berkala;
-// satu-satunya aksi tulis adalah memilih port (POST /base/port) lewat tombol "Pilih port".
+// Status base dan pilihan port serial.
 export const useBaseStore = defineStore("base", {
   state: () => ({
     status: null, // respons GET /base/status

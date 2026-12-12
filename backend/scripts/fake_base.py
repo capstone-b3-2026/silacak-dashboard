@@ -33,7 +33,7 @@ import socket
 import time
 from datetime import datetime, timezone
 
-# (lat, lon, alt) jalur ilustrasi yang sama dengan seed_synthetic_data.py
+# Waypoint ilustrasi yang juga dipakai seed_synthetic_data.py.
 WAYPOINTS = [(-7.5850, 110.4500, 900), (-7.5825, 110.4515, 940), (-7.5805, 110.4525, 985),
              (-7.5788, 110.4535, 1030), (-7.5779, 110.4541, 1070), (-7.5772, 110.4546, 1100)]
 

@@ -17,7 +17,7 @@ async def insert_position(
     hdop: float | None = None,
     missing_since_previous: int | None = None,
     total_missing: int | None = None,
-    battery_pct: float | None = None,  # belum ada di firmware saat ini, tetap NULL
+    battery_pct: float | None = None,  
     session_id: int | None = None,
 ):
     await conn.execute(
@@ -53,7 +53,7 @@ async def get_latest_positions(conn):
     Sesi yang sudah di-check-out tidak ikut (jejaknya ada di riwayat)."""
     rows = await conn.fetch(
         """
-        -- field paket = paket TERBARU; koordinat = fix TERAKHIR (last known location) kalau paket terbaru tanpa fix
+        -- Ambil field paket terbaru dan lokasi GPS terakhir yang valid.
         SELECT DISTINCT ON (p.session_id)
             h.hiker_code,
             p.session_id,
@@ -186,7 +186,7 @@ async def find_stagnant_sessions(conn, window_minutes: int, radius_m: float):
             ORDER BY recorded_at DESC LIMIT 1
         ) last ON TRUE
         WHERE s.status = 'active'
-        -- semua titik sesi ini dalam window HARUS dekat posisi terakhir
+        -- Pastikan semua titik dalam window dekat posisi terakhir.
         AND NOT EXISTS (
             SELECT 1 FROM positions p3
             WHERE p3.session_id = s.id
@@ -194,7 +194,7 @@ async def find_stagnant_sessions(conn, window_minutes: int, radius_m: float):
               AND p3.recorded_at >= NOW() - make_interval(mins => $1)
               AND geo_dist_m(p3.location, last.location) > $2
         )
-        -- pastikan window-nya beneran penuh terisi: harus ada titik di 10 menit PERTAMA window
+        -- Pastikan window punya data sejak 10 menit pertamanya.
         AND EXISTS (
             SELECT 1 FROM positions p4
             WHERE p4.session_id = s.id

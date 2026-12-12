@@ -52,7 +52,7 @@ class FirmwareContract(unittest.TestCase):
         self.assertIsNone(bp.parse_csv_timing("CSV_TIMING,10,1,Pendaki A"))
         self.assertIsNone(bp.parse_csv_timing("CSV_TIMING,x,1,Pendaki A,1840,920.0"))
 
-    # ── baterai & SOS (field ke-19, ke-20) ──
+    # Field opsional baterai dan SOS.
     def test_firmware_lama_18_field_tanpa_baterai_dan_sos(self):
         r = rec(FIX)
         self.assertIsNone(r.battery_pct)

@@ -1,8 +1,4 @@
-"""Protokol serial base station -> dashboard (murni, tanpa dependensi).
-
-Format baris `CSV_DATA,...` PERSIS sama dengan emitCsvData() di base_real.cpp / base_optimized.cpp
-(parts[0] literal "CSV_DATA" + 18 nilai). JANGAN ubah urutan kecuali firmware berubah.
-"""
+"""Parser baris serial dari base station."""
 from __future__ import annotations
 
 import csv
@@ -15,16 +11,15 @@ FIELDNAMES = [
     "speed_kph", "satellites", "hdop", "rssi_dbm", "missing_since_previous", "total_missing",
 ]
 
-# USB-UART yang lazim di board ESP32: Silicon Labs CP210x, WCH CH340/CH341, FTDI, Espressif USB native
+# VID USB yang umum dipakai board ESP32.
 LOCATION_VALID = 0x01  # GpsFlags::LocationValid di protocol.h firmware
-ALTITUDE_VALID = 0x08  # GpsFlags::AltitudeValid -- tanpa bit ini firmware mencetak altitude_m = 0.00 (BUKAN 0 m sungguhan)
-SPEED_VALID = 0x10     # GpsFlags::SpeedValid   -- tanpa bit ini firmware mencetak speed_kph = 0.00
+ALTITUDE_VALID = 0x08  # GpsFlags::AltitudeValid
+SPEED_VALID = 0x10     # GpsFlags::SpeedValid
 
-# Field OPSIONAL di BELAKANG baris CSV_DATA (firmware baru): field ke-19 = baterai 0..100 (%), ke-20 = flag SOS (1 = aktif).
-# Firmware lama hanya 18 field -> kedua kunci ini tidak ada di dict, dan to_record() memperlakukannya sebagai kosong.
+# Dua field opsional setelah 18 field CSV_DATA.
 OPTIONAL_FIELDNAMES = ["battery_pct", "sos"]
 
-# Baris `CSV_TIMING,<seq>,<node_id>,<node_name>,<rtt_ms>,<one_way_ms>` dari handleTimingPacket() base_real.cpp
+# Kolom pada baris CSV_TIMING.
 TIMING_FIELDNAMES = ["sequence", "node_id", "node_name", "rtt_ms", "one_way_ms"]
 
 ESP_USB_VIDS = {0x10C4, 0x1A86, 0x0403, 0x303A}
@@ -63,9 +58,7 @@ def parse_csv_timing(raw: str) -> dict[str, int] | None:
     return {"sequence": seq, "node_id": node, "rtt_ms": rtt}
 
 
-# ── Baris pendukung dari base_real.cpp (bukan CSV_DATA) ─────────────────────────────────────────
-# CSV_RELAY_BATTERY,<relay_id>,<boot>,<seq>,<relay_uptime_ms>,<base_rx_ms>,<pct|->,<volt|->,<state>,<umur_sampel_ms|->,<rute>,<hop>,<rssi|->
-#   (formatRelayBattery di include/real_serial.h; dikirim base tiap relay melapor, ~30 dtk)
+# Kolom pada baris CSV_RELAY_BATTERY.
 RELAY_BATTERY_FIELDS = [
     "relay_id", "boot_id", "sequence", "relay_uptime_ms", "base_received_ms", "battery_pct",
     "volts", "gauge_state", "sample_age_ms", "route", "hops", "rssi_dbm",
@@ -197,8 +190,7 @@ def parse_battery(value: str) -> float | None:
     return float(x) if 0 <= x <= 100 else None
 
 def parse_sos(value: str) -> bool:
-    # Kontrak firmware: field ke-20 hanya "0" atau "1" (valid() di real_protocol.h menolak sos > 1).
-    # Sama persis dengan bridge referensi (`== "1"`): nilai lain = bukan SOS, supaya tidak ada alarm palsu.
+    # Hanya nilai "1" yang berarti SOS aktif.
     return (value or "").strip() == "1"
 
 def to_record(row: dict[str, str], now: datetime | None = None) -> PositionRecord | None:
@@ -206,8 +198,7 @@ def to_record(row: dict[str, str], now: datetime | None = None) -> PositionRecor
     if node_id is None:
         return None
     lat, lon = to_float(row["latitude"]), to_float(row["longitude"])
-    # Firmware TIDAK mengosongkan koordinat saat tidak ada fix: ia mencetak 0.0000000,0.0000000 dan
-    # bit LocationValid (gps_flags & 1) tidak di-set. Tanpa pengecekan ini marker pendaki lompat ke (0,0).
+    # Tanpa fix firmware mengirim (0,0) dengan LocationValid tidak aktif.
     flags = to_int(row["gps_flags"])
     if flags is not None and not (flags & LOCATION_VALID):
         lat = lon = None
@@ -216,17 +207,15 @@ def to_record(row: dict[str, str], now: datetime | None = None) -> PositionRecor
     if lat is None or lon is None:
         lat = lon = None  # paket tanpa fix TETAP disimpan (PDR, status GPS invalid, lokasi terakhir)
     sats, hdop = to_int(row["satellites"]), to_float(row["hdop"])
-    # Firmware mencetak 0.00 untuk altitude/speed yang TIDAK valid. Tanpa cek bit flag-nya, "0 m" tersimpan
-    # dan tampil di dashboard + <ele>0</ele> di GPX. flags kosong/rusak (None) = data lama: nilai dipakai apa adanya.
+    # Flag yang tidak tersedia pada data lama tidak dipakai untuk menyaring nilai.
     elevation, speed = to_float(row["altitude_m"]), to_float(row["speed_kph"])
     if flags is not None and not (flags & ALTITUDE_VALID):
         elevation = None
     if flags is not None and not (flags & SPEED_VALID):
         speed = None
-    # Baterai: hanya 0..100 yang dipercaya (firmware boleh mengirim 255/-1/"-" = tidak terbaca -> NULL, bukan 255%).
     battery = parse_battery(row.get("battery_pct", ""))
     sos = parse_sos(row.get("sos", ""))
-    # kriteria validitas C-251 4.1.3: Nsat >= 4 dan HDOP <= 5
+    # Fix dianggap layak jika punya minimal 4 satelit dan HDOP maksimal 5.
     gps_valid = lat is not None and (sats is None or sats >= 4) and (hdop is None or hdop <= 5.0)
     recorded_at, from_gps = parse_recorded_at(row, now)
     return PositionRecord(
