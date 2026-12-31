@@ -1,9 +1,9 @@
 import { defineStore } from "pinia";
-import { fetchDiagnostics, fetchPackets, fetchSerialTiming } from "../services/api";
+import { fetchDiagnostics, fetchHopRssi, fetchPackets, fetchSerialTiming } from "../services/api";
 
 // Diagnostik link dan paket untuk sesi aktif.
 export const useDiagnosticsStore = defineStore("diagnostics", {
-  state: () => ({ sessions: {}, staleAfterS: 120, baseSet: false, packets: [], packetsFor: null, trend: [], trendFor: null, clock: null, serialTiming: null, packetIndex: true }),
+  state: () => ({ sessions: {}, staleAfterS: 120, baseSet: false, packets: [], packetsFor: null, trend: [], trendFor: null, clock: null, serialTiming: null, hopLinks: [], packetIndex: true }),
   getters: {
     list: (s) => Object.values(s.sessions).sort((a, b) => a.hiker_code.localeCompare(b.hiker_code)),
     // Paket pertama tiap sesi menjadi titik awal perhitungan PDR.
@@ -30,6 +30,11 @@ export const useDiagnosticsStore = defineStore("diagnostics", {
           this.serialTiming = await fetchSerialTiming(); // penumpukan base -> baca serial (opsional; gagal tidak mengganggu yang lain)
         } catch (e) {
           this.serialTiming = null;
+        }
+        try {
+          this.hopLinks = (await fetchHopRssi()).links; // RSSI per tautan relay (opsional, sama seperti di atas)
+        } catch (e) {
+          this.hopLinks = [];
         }
         if (selectedCode) {
           this.packets = await fetchPackets(selectedCode);

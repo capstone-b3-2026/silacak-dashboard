@@ -118,7 +118,7 @@ def run(name: str, base, trail, elev_src, max_hop_km: float, search_radius_km: f
         print(f"Selesai - {len(relays)} relay cukup buat nge-cover seluruh trail.")
 
 
-def run_rooftop_test(elev_src, building_center, building_height_m, mast_height_m, base, ring_points, max_hop_km, freq_mhz=915.0):
+def run_rooftop_test(elev_src, building_center, building_height_m, mast_height_m, base, ring_points, max_hop_km, freq_mhz=922.0):
     """Bandingan: 1 relay dipasang DI ATAS gedung (bukan muter di
     sekitarnya) - antena relay-nya jadi setinggi gedung + tiang mast di
     atasnya. Cek apa dia bisa langsung nyambung ke base + semua titik

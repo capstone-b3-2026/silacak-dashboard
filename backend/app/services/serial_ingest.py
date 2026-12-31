@@ -41,6 +41,9 @@ def _friendly(exc: Exception, port: str | None = None) -> str:
     return msg
 
 
+RAW_ONLY_PREFIXES = ("CSV_SOS,", "CSV_RADIO,", "CSV_BASE_STATS,", "CSV_RELAY_STATS,")
+
+
 class SerialIngest:
     def __init__(self) -> None:
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -257,6 +260,13 @@ class SerialIngest:
                 except OSError as exc:
                     log.warning("Gagal menulis log mentah: %s", exc)
             self._submit(self._handle_aux(raw))
+            return
+        if raw.startswith(RAW_ONLY_PREFIXES):  # statistik firmware: cukup dicatat di log mentah untuk audit
+            if settings.raw_log:
+                try:
+                    self._write_raw(raw)
+                except OSError as exc:
+                    log.warning("Gagal menulis log mentah: %s", exc)
             return
         if not raw.startswith("CSV_DATA,"):
             return

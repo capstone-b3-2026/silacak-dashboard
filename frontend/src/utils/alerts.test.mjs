@@ -1,6 +1,6 @@
 // Tes logika rekonsiliasi alarm (tanpa Pinia/browser). Jalankan: node frontend/src/utils/alerts.test.mjs
 import assert from "node:assert/strict";
-import { reconcileAlerts, LIVE_GRACE_MS, alertLabel } from "./alerts.js";
+import { reconcileAlerts, LIVE_GRACE_MS, alertLabel, isSosAlert, GROUP_LIMIT, groupWarnings, summarizeCodes } from "./alerts.js";
 
 const NOW = 1_000_000;
 
@@ -8,6 +8,9 @@ const NOW = 1_000_000;
 assert.equal(alertLabel("OFF_TRAIL"), "Di luar jalur");
 assert.equal(alertLabel("MANUAL_SOS"), "SOS manual");
 assert.equal(alertLabel(undefined), "Tidak diketahui");
+
+// Hanya SOS manual dan diam di tempat yang merah/berbunyi; peringatan amber tidak ikut
+assert.deepEqual(["MANUAL_SOS", "STAGNANT", "OFF_TRAIL", "LOW_BATTERY"].map((t) => isSosAlert({ alert_type: t })), [true, true, false, false]);
 
 // Alarm server BARU (belum ada lokal) ditambahkan sebagai _live
 {
@@ -71,5 +74,24 @@ assert.equal(alertLabel(undefined), "Tidak diketahui");
 
 // Input aneh tidak melempar
 assert.deepEqual(reconcileAlerts(null, null, null, NOW), []);
+
+// Peringatan sejenis diringkas hanya bila melewati batas, dan jenis lain tidak ikut teringkas
+{
+  const items = (n) => Array.from({ length: n }, (_, i) => ({ key: `s-${i + 1}`, code: `H0${i + 1}`, title: "t", detail: "d" }));
+  const group = (kind, n) => ({ kind, icon: "I", items: items(n), title: (c) => `${c} pendaki`, detail: summarizeCodes });
+
+  assert.deepEqual(groupWarnings([group("silent", 0)]), []);
+  const few = groupWarnings([group("silent", GROUP_LIMIT)]);
+  assert.equal(few.length, GROUP_LIMIT);
+  assert.ok(few.every((c) => !c.items && c.kind === "silent"), "di batas tetap kartu satuan");
+
+  const out = groupWarnings([group("silent", GROUP_LIMIT + 1), group("battery", 1)]);
+  assert.deepEqual(out.map((c) => c.key), ["group-silent", "s-1"]);
+  assert.equal(out[0].items.length, GROUP_LIMIT + 1, "semua pendaki tetap ada di daftar");
+  assert.equal(out[0].title, "3 pendaki");
+}
+assert.equal(summarizeCodes(["H01", "H02"]), "H01, H02");
+assert.equal(summarizeCodes(["H01", "H02", "H03", "H04", "H05", "H06"]), "H01, H02, H03, H04, dan 2 lainnya");
+assert.equal(summarizeCodes([null, "H02"]), "?, H02");
 
 console.log("alerts: semua OK");

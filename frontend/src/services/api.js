@@ -157,6 +157,10 @@ export async function fetchSerialTiming() {
   return jsonOrThrow(await fetch(`${BASE_URL}/diagnostics/serial-timing`));
 }
 
+export async function fetchHopRssi() {
+  return jsonOrThrow(await fetch(`${BASE_URL}/diagnostics/hop-rssi`));
+}
+
 export async function fetchDiagnostics() {
   return jsonOrThrow(await fetch(`${BASE_URL}/diagnostics`));
 }

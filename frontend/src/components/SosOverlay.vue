@@ -4,7 +4,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5h.01" /></svg>
       {{ sosAlerts.length }} alarm SOS perlu ditangani
     </div>
-    <button v-if="sosAlerts.length > 1" class="sos-ack-all" @click="acknowledgeAll">
+    <button v-if="sosAlerts.length > 1" class="sos-ack-all" :title="ACK_HINT" @click="acknowledgeAll">
       Tandai semua sudah ditangani ({{ sosAlerts.length }})
     </button>
     <button v-if="alarmActive && !sound.enabled" class="sos-sound" @click="enableSound">
@@ -17,41 +17,36 @@
           <strong>{{ a.hiker_code || "?" }} — SOS</strong>
           <span>{{ alertLabel(a.alert_type) }} · {{ fmtTime(a.triggered_at) }}</span>
         </div>
-        <button class="sos-ack" @click="alertStore.acknowledge(a.id)">Sudah ditangani</button>
+        <button class="sos-ack" :title="ACK_HINT" @click="alertStore.acknowledge(a.id)">Sudah ditangani</button>
       </div>
     </transition-group>
 
+    <!-- Peringatan: kartu satuan bila sedikit, satu kartu ringkas per jenis bila banyak. SOS tidak pernah diringkas. -->
     <transition-group name="drop" tag="div" class="sos-list">
-      <div v-for="a in offTrailAlerts" :key="`offtrail-${a.id}`" class="sos-card warn" role="alert">
-        <span class="sos-icon">Jalur</span>
+      <div v-for="c in warnCards" :key="c.key" class="sos-card warn" :class="{ group: c.items }" :role="c.items ? 'status' : 'alert'">
+        <span class="sos-icon">{{ c.icon }}</span>
         <div class="sos-text">
-          <strong>{{ a.hiker_code || "?" }} — di luar jalur</strong>
-          <span>Keluar perimeter<template v-if="a.meta?.dist_to_trail_m != null"> · {{ Math.round(a.meta.dist_to_trail_m) }} m dari jalur</template>. Pantau dan hubungi pendaki.</span>
+          <strong>{{ c.title }}</strong>
+          <span>{{ c.detail }}</span>
         </div>
-        <button class="sos-ack" @click="hikerStore.selectHiker(a.hiker_code)">Lihat</button>
-      </div>
-    </transition-group>
-
-    <transition-group name="drop" tag="div" class="sos-list">
-      <div v-for="n in silentNodes" :key="`silent-${n.hiker_code}`" class="sos-card warn" role="alert">
-        <span class="sos-icon">Sinyal</span>
-        <div class="sos-text">
-          <strong>{{ n.hiker_code }} — tidak terdengar</strong>
-          <span>Tidak ada paket sejak {{ fmtAge(n.silent_s) }}. Cek posisi terakhir &amp; hubungi pendaki.</span>
-        </div>
-        <button class="sos-ack" @click="hikerStore.selectHiker(n.hiker_code)">Lihat</button>
-        <button class="sos-ack" @click="muteSilent(n.hiker_code)" title="Sembunyikan sampai alat ini terdengar lagi">Senyapkan</button>
-      </div>
-    </transition-group>
-
-    <transition-group name="drop" tag="div" class="sos-list">
-      <div v-for="b in lowBattery" :key="`bat-${b.code}`" class="sos-card warn" role="alert">
-        <span class="sos-icon">Baterai</span>
-        <div class="sos-text">
-          <strong>{{ b.code }} — baterai rendah ({{ Math.round(b.pct) }}%)</strong>
-          <span>Minta pendaki menghemat daya atau turun.</span>
-        </div>
-        <button class="sos-ack" @click="hikerStore.selectHiker(b.code)">Lihat</button>
+        <template v-if="c.items">
+          <button class="sos-ack" :aria-expanded="!!opened[c.kind]" @click="opened[c.kind] = !opened[c.kind]">
+            {{ opened[c.kind] ? "Tutup" : "Lihat daftar" }}
+          </button>
+          <button v-if="c.kind === 'silent'" class="sos-ack" title="Sembunyikan sampai alat-alat ini terdengar lagi"
+            @click="c.items.forEach((i) => muteSilent(i.code))">Senyapkan semua</button>
+          <ul v-if="opened[c.kind]" class="sos-group">
+            <li v-for="i in c.items" :key="i.key">
+              <strong>{{ i.code || "?" }}</strong><span>{{ i.short }}</span>
+              <button class="sos-ack" @click="hikerStore.selectHiker(i.code)">Lihat</button>
+            </li>
+          </ul>
+        </template>
+        <template v-else>
+          <button class="sos-ack" @click="hikerStore.selectHiker(c.code)">Lihat</button>
+          <button v-if="c.kind === 'silent'" class="sos-ack" title="Sembunyikan sampai alat ini terdengar lagi"
+            @click="muteSilent(c.code)">Senyapkan</button>
+        </template>
       </div>
     </transition-group>
   </div>
@@ -63,13 +58,13 @@ import { useAlertStore } from "../stores/alerts";
 import { useHikerStore } from "../stores/hikers";
 import { useDiagnosticsStore } from "../stores/diagnostics";
 import { enableSound, play, sound } from "../composables/useAlarmSound";
-import { alertLabel } from "../utils/alerts";
+import { ACK_HINT, alertLabel, groupWarnings, isSosAlert, summarizeCodes } from "../utils/alerts";
 
 const alertStore = useAlertStore();
 const hikerStore = useHikerStore();
 const diagStore = useDiagnosticsStore();
-// OFF_TRAIL tampil sebagai peringatan terpisah dan tidak memicu bunyi SOS.
-const sosAlerts = computed(() => alertStore.alerts.filter((a) => a.alert_type !== "OFF_TRAIL"));
+// OFF_TRAIL dan LOW_BATTERY tampil sebagai peringatan terpisah dan tidak memicu bunyi SOS.
+const sosAlerts = computed(() => alertStore.alerts.filter(isSosAlert));
 const offTrailAlerts = computed(() => alertStore.alerts.filter((a) => a.alert_type === "OFF_TRAIL"));
 function fmtTime(ts) {
   if (!ts) return "—";
@@ -156,15 +151,48 @@ watch(
 
 // Peringatan turunan dari diagnostik dan data baterai.
 const muted = reactive({}); // kode alat -> true = disenyapkan sampai terdengar lagi
-const LOW_BATT_PCT = 20; // sama dengan batas merah indikator baterai di panel pemantauan
 
 const silentNodes = computed(() => diagStore.list.filter((d) => d.stale && !muted[d.hiker_code]));
+// Alarm dibuat backend (< 20%) dan selesai otomatis (>= 25%), lihat low_battery_watch.py. Persennya dari paket terbaru.
 const lowBattery = computed(() =>
-  Object.entries(hikerStore.hikers)
-    .filter(([, h]) => h.battery_pct != null && h.battery_pct < LOW_BATT_PCT)
-    .map(([code, h]) => ({ code, pct: h.battery_pct }))
+  alertStore.alerts
+    .filter((a) => a.alert_type === "LOW_BATTERY")
+    .map((a) => ({ code: a.hiker_code, pct: hikerStore.hikers[a.hiker_code]?.battery_pct ?? null }))
 );
-const alarmActive = computed(() => alertStore.alerts.length + silentNodes.value.length + lowBattery.value.length > 0);
+// Bahan kartu peringatan. `short` dipakai di daftar yang dibuka, `detail` di kartu satuan.
+const opened = reactive({}); // jenis peringatan -> daftar sedang dibuka
+const warnCards = computed(() => {
+  const offTrail = offTrailAlerts.value.map((a) => {
+    const m = a.meta?.dist_to_trail_m;
+    const dist = m != null ? `${Math.round(m)} m dari jalur` : "";
+    return {
+      key: `offtrail-${a.id}`, code: a.hiker_code, short: dist || "di luar jalur", title: `${a.hiker_code || "?"} — di luar jalur`,
+      detail: `Keluar perimeter${dist && ` · ${dist}`}. Pantau dan hubungi pendaki.`,
+    };
+  });
+  const silent = [...silentNodes.value].sort((a, b) => (b.silent_s ?? 0) - (a.silent_s ?? 0)).map((n) => ({
+    key: `silent-${n.hiker_code}`, code: n.hiker_code, short: `sejak ${fmtAge(n.silent_s)} lalu`, title: `${n.hiker_code} — tidak terdengar`,
+    detail: `Tidak ada paket sejak ${fmtAge(n.silent_s)}. Cek posisi terakhir & hubungi pendaki.`,
+  }));
+  const battery = lowBattery.value.map((b) => {
+    const pct = b.pct != null ? `${Math.round(b.pct)}%` : "";
+    return {
+      key: `bat-${b.code}`, code: b.code, short: pct || "rendah", title: `${b.code} — baterai rendah${pct && ` (${pct})`}`,
+      detail: "Minta pendaki menghemat daya atau turun.",
+    };
+  });
+  // Semua alat diam bersamaan lebih mungkin berasal dari base daripada dari tiap pendaki.
+  const allSilent = silent.length === diagStore.list.length;
+  return groupWarnings([
+    { kind: "offtrail", icon: "Jalur", items: offTrail, title: (n) => `${n} pendaki di luar jalur`, detail: summarizeCodes },
+    {
+      kind: "silent", icon: "Sinyal", items: silent, title: (n) => `${n} pendaki tidak terdengar`,
+      detail: (codes) => (allSilent ? "Semua alat diam. Cek base station dan kabel USB lebih dulu." : summarizeCodes(codes)),
+    },
+    { kind: "battery", icon: "Baterai", items: battery, title: (n) => `${n} pendaki baterai rendah`, detail: summarizeCodes },
+  ]);
+});
+const alarmActive = computed(() => alertStore.alerts.length + silentNodes.value.length > 0);
 
 function muteSilent(code) {
   muted[code] = true;
@@ -257,6 +285,15 @@ function acknowledgeAll() {
 .sos-ack:hover { filter: brightness(0.92); }
 .sos-card.warn .sos-ack { background: transparent; color: var(--text); border-color: var(--line-3); }
 .sos-card.warn .sos-ack:hover { background: var(--panel-3); color: var(--text); filter: none; }
+/* Kartu ringkas: daftar dibuka di bawah baris utama dan bergulir sendiri supaya peta tidak tertutup. */
+.sos-card.group { flex-wrap: wrap; width: min(500px, 100%); }
+.sos-group {
+  flex-basis: 100%; list-style: none; margin: 0; padding: 6px 0 0; border-top: 1px solid var(--line-3);
+  max-height: min(240px, 35vh); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-3) transparent;
+}
+.sos-group li { display: flex; align-items: center; gap: 10px; padding: 3px 4px 3px 0; font-size: 12px; color: var(--text-2); }
+.sos-group strong { min-width: 40px; color: var(--text); font-size: 13px; }
+.sos-group span { flex: 1; min-width: 0; }
 @keyframes sos-pulse {
   0%, 100% { box-shadow: 0 0 0 0 transparent; }
   50% { box-shadow: 0 0 0 5px var(--red-pulse); }

@@ -39,7 +39,8 @@ Dokumen ini hanya membahas bagian perangkat lunak (dashboard, backend, basis dat
 | Pengujian lapangan dengan hardware nyata | Sudah dilakukan (LOS, quasi-LOS, NLOS tanpa dan dengan relay); hasilnya dilaporkan di dokumen C-501 tim |
 | Relay node | Sudah dibangun dan diuji satu hop; topologi lebih dari satu hop belum diuji |
 | Tombol SOS manual dan data baterai | Tersedia sebagai field opsional ke-19 (baterai) dan ke-20 (SOS) pada `CSV_DATA`; baterai relay lewat baris `CSV_RELAY_BATTERY` |
-| SNR dan RSSI per hop | Belum dikirim firmware |
+| RSSI per hop | Dikirim firmware lewat `CSV_LINK`; disimpan di `link_hops` dan tampil di tab link (mode lanjutan) |
+| SNR | Tidak tersedia: modul E220 hanya mengeluarkan byte RSSI per paket |
 | Penggunaan di jaringan terbuka | Tidak disarankan (lihat bagian Keamanan) |
 
 ## Fitur
@@ -625,8 +626,8 @@ Butir berikut tidak dibela sebagai perubahan karena belum memenuhi C-251.
 |---|---|---|---|
 | G01 | Tidak ada penanda SOS manual pada `CSV_DATA` | Spesifikasi 6 tidak dapat diuji | Firmware menambah field SOS di belakang baris. Bridge sudah menoleransi field tambahan. |
 | G02 | Tidak ada data baterai | `battery_pct` selalu kosong, spesifikasi 7 tidak terpantau | Firmware menambah pengukuran tegangan baterai |
-| G03 | Tidak ada SNR | Analisis margin tautan tidak lengkap | Firmware menambah field SNR dari modul radio (periksa dulu apakah E220 mengeksposnya) |
-| G04 | Hanya satu nilai RSSI per paket | Kalibrasi tautan via relay belum mungkin | Firmware relay meneruskan RSSI per hop |
+| G03 | Tidak ada SNR | Analisis margin tautan tidak lengkap | Tidak dapat dipenuhi E220 (hanya byte RSSI). Alternatif: aktifkan RSSI ambient noise di firmware lalu tampilkan margin di atas noise sebagai perkiraan, bukan SNR |
+| G04 | RSSI per hop sudah tersedia (`CSV_LINK`), tetapi belum dipakai kalibrasi | Kalibrasi masih memakai paket langsung | Pakai `link_hops` beserta posisi relay sebagai masukan kalibrasi |
 | G05 | Rekomendasi penyebab error otomatis (C-251 Tabel 6.1) belum ada | Dashboard menampilkan indikator mentah | Tidak dibuat sebelum G03 dan G04 terpenuhi, karena atribusi penyebab tanpa data per hop bersifat spekulasi |
 | G06 | Batasan unik per paket belum diterapkan | Paket ganda (mis. pada mesh) dapat tersimpan dan membiaskan PDR | Tambah indeks unik. Pada hypertable, kolom partisi waktu wajib ikut dalam indeks unik. |
 | G07 | Vegetasi hanya dihitung bila raster tinggi kanopi diunggah | Tanpa raster, hasil optimistis di hutan; DEM berjenis DSM menghitung pohon dua kali | Unggah kanopi, periksa jenis DEM, validasi lapangan |

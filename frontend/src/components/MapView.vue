@@ -68,6 +68,7 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useHikerStore } from "../stores/hikers";
 import { useAlertStore } from "../stores/alerts";
+import { isSosAlert } from "../utils/alerts";
 import { useSiteStore } from "../stores/site";
 import { useDeviceStore } from "../stores/devices";
 import { useSessionStore } from "../stores/sessions";
@@ -137,7 +138,7 @@ function colorFor(code) {
 }
 
 function isSos(code) {
-  return alertStore.alerts.some((a) => a.hiker_code === code);
+  return alertStore.alerts.some((a) => a.hiker_code === code && isSosAlert(a));
 }
 
 function markerHtml(code, sos, selected) {

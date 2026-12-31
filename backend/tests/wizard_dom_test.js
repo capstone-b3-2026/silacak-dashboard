@@ -170,5 +170,31 @@ const baseRoutes = (state, extra = {}) => Object.assign({
   assert.strictEqual(e.loc.href, "/");
   assert.strictEqual(sent.length, 1, "bukan embed -> tidak ada postMessage");
 
+  // 8) diagnostik lanjutan: daftar log baru dimuat saat dibuka, audit satu berkas, tautan unduhan, hasil terlambat diabaikan
+  const AUDIT = { packets: 40, max_delay_s: 1.5, max_p95_s: 0.2, bunched: 2, latency: [{ hop_count: 1, n: 5, p50_s: 2, p95_s: 3, max_s: 4 }],
+    windows: [{ mulai: "2026-10-29T18:00:00+00:00", n: 40, tunda_max_s: 1.5, tunda_p95_s: 0.2, verdict: "tertahan_sebelum_dibaca" }],
+    links: [{ from: "H01", to: "R101", n: 5, rssi_median_dbm: -95, rssi_min_dbm: -99, rssi_max_dbm: -90, weakest: true }] };
+  e = makeEnv({ routes: baseRoutes({}, {
+    "GET /api/v1/raw-logs": [200, [{ file: "2026-10-29.log", counts: { CSV_DATA: 40, CSV_LINK: 40 } }, { file: "2026-10-28.log", counts: { CSV_DATA: 3 } }]],
+    "GET /api/v1/raw-logs/2026-10-29.log/audit": [200, AUDIT] }), path: "/pengaturan" });
+  await tick();
+  assert.strictEqual(e.els["diag"].hidden, false);
+  assert.ok(!e.calls.some((c) => c.key.includes("raw-logs")), "log tidak dimuat sebelum dibuka");
+  e.els["diag"].open = true; e.els["diag"]._listeners.toggle[0](); await tick();
+  assert.strictEqual(e.els["log-select"].value, "2026-10-29.log");
+  assert.ok(e.els["log-lines"].href.endsWith("/2026-10-29.log/lines.csv?types=CSV_LINK,CSV_BOOT"));
+  e.els["btn-audit"].onclick(); await tick();
+  assert.strictEqual(e.els["log-result"].hidden, false);
+  assert.ok(e.els["log-csv"].href.endsWith("/2026-10-29.log/audit.csv"));
+  const cells = e.els["log-out"].all("TD").map((c) => String(c.textContent));
+  assert.ok(cells.includes("Tertahan sebelum dibaca") && cells.includes("H01 \u2192 R101 (terlemah)") && cells.includes("1 relay"));
+  e.els["btn-audit"].onclick();
+  e.els["log-select"].value = "2026-10-28.log"; e.els["log-select"]._listeners.change[0](); await tick();
+  assert.strictEqual(e.els["log-result"].hidden, true, "hasil berkas lama tidak boleh muncul");
+  assert.strictEqual(e.els["log-lines"].hidden, true, "tidak ada baris jenis itu -> tautan disembunyikan");
+  // first run (/awal): bagian ini disembunyikan
+  e = makeEnv({ routes: baseRoutes({}), path: "/awal" }); await tick(); e.els["btn-yes"].onclick();
+  assert.strictEqual(e.els["diag"].hidden, true);
+
   console.log("wizard DOM: semua skenario OK");
 })().catch((err) => { console.error(err); process.exit(1); });

@@ -52,6 +52,7 @@ import { installAutoUnlock } from "./composables/useAlarmSound";
 import { useSiteStore } from "./stores/site";
 import { useHikerStore } from "./stores/hikers";
 import { useAlertStore } from "./stores/alerts";
+import { isSosAlert } from "./utils/alerts";
 import { useSessionStore } from "./stores/sessions";
 import { useDiagnosticsStore } from "./stores/diagnostics";
 import { useLatencyProbeStore } from "./stores/latencyProbe";
@@ -69,7 +70,7 @@ const logoSrc = computed(() =>
 const hikerStore = useHikerStore();
 const alertStore = useAlertStore();
 // Titik merah lonceng = SOS saja (merah = SOS, disiplin warna). OFF_TRAIL (amber) tidak ikut dihitung di sini.
-const sosCount = computed(() => alertStore.alerts.filter((a) => a.alert_type !== "OFF_TRAIL").length);
+const sosCount = computed(() => alertStore.alerts.filter(isSosAlert).length);
 const siteStore = useSiteStore();
 const sessionStore = useSessionStore();
 const diagStore = useDiagnosticsStore();
@@ -176,9 +177,13 @@ useLiveStream((message, tSse) => {
   --violet: #9d84e0;      /* Violet: relay */
   --violet-glow: rgba(157, 132, 224, 0.18);
   --btn: #178650;         /* tombol utama: hijau tua */
-  --btn-hover: #1d9a5e;
+  --btn-hover: #126b40;
   --on-btn: #ffffff;      /* teks di atas tombol */
-  --btn-glow: rgba(23, 134, 80, 0.35);   /* teks di atas tombol */
+  --btn-glow: rgba(23, 134, 80, 0.35);
+  --btn-alt: #f5a623;     /* tombol yang minta perhatian (mis. suara alarm diblokir): Golden Orange */
+  --btn-alt-hover: #ffb845;
+  --on-btn-alt: #101f19;
+  --on-amber: #101f19;    /* teks di atas isian amber */
   --marker: #4d8fd6;      /* penanda pendaki normal (biru) */
   --on-marker: #fff;
   --red: #d95b49;         /* Terracotta Red: bahaya / SOS / putus */
@@ -228,6 +233,10 @@ useLiveStream((message, tSse) => {
   --btn-hover: #094d2d;
   --on-btn: #f7f4d5;
   --btn-glow: rgba(12, 96, 56, 0.14);
+  --btn-alt: #e99a26;
+  --btn-alt-hover: #f2ab42;
+  --on-btn-alt: #101f19;
+  --on-amber: #101f19;
   --marker: #2f6fb0;      /* penanda pendaki normal (biru) */
   --on-marker: #fffefa;
   --red: #c94f3d;         /* Terracotta Red: bahaya / SOS / putus */

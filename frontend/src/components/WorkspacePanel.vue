@@ -46,29 +46,17 @@
       <!-- Tren sinyal: RSSI & tunda data diambil dari log paket pendaki terpilih (diagStore.trend, diperbarui tiap 5 dtk) -->
       <div v-if="uiStore.advanced" class="pnl">
         <div class="ph"><div class="tl"><svg class="ic" viewBox="0 0 24 24"><path d="M2 12h4l3-8 4 16 3-8h6" /></svg>Tren sinyal</div><div class="sv">{{ trendLabel }}</div></div>
-        <div class="pb">
-          <div class="sgrid">
-            <div class="sc" v-for="c in trendCards" :key="c.key">
-              <div class="sc-h"><strong :title="c.title">{{ c.label }}</strong><span :style="c.value === '—' ? 'color: var(--muted)' : ''">{{ c.value }}</span></div>
-              <div class="sc-w">
-                <Sparkline :vals="c.vals" :line-class="c.cls" :format="c.format" />
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div v-if="uiStore.advanced" class="pnl">
-        <div class="ph"><div class="tl"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>Tunda data (latency)</div><div class="sv">{{ latText }}</div></div>
         <div class="pb" style="padding-bottom: 8px">
-          <div class="ekg-c">
-            <div class="ekg-h"><strong :title="latTitle">Grafik berjalan</strong><span>{{ latRangeText }}</span></div>
-            <div v-if="latVals.length" class="ekg-svg"><Sparkline :vals="latVals" :w="300" :h="56" :pad="4" line-class="lat" :format="fmtLat" /></div>
-            <div v-else class="ekg-w">{{ latEmptyText }}</div>
+          <div class="ekg-c" v-for="c in trendCards" :key="c.key">
+            <div class="ekg-h">
+              <strong :title="c.title">{{ c.label }}</strong>
+              <span :style="c.vals.length ? '' : 'color: var(--muted)'">{{ c.value }}<small v-if="c.range" title="Nilai terendah dan tertinggi pada grafik"> · {{ c.range }}</small></span>
+            </div>
+            <div v-if="c.vals.length" class="ekg-svg"><Sparkline :vals="c.vals" :w="300" :h="72" :pad="4" :line-class="c.cls" :format="c.format" /></div>
+            <div v-else class="ekg-w">{{ c.empty }}</div>
           </div>
         </div>
       </div>
-
 
       <DataPanel v-if="uiStore.advanced" />
 
@@ -80,6 +68,7 @@
 import { computed, ref } from "vue";
 import { useHikerStore } from "../stores/hikers";
 import { useAlertStore } from "../stores/alerts";
+import { isSosAlert } from "../utils/alerts";
 import SessionsPanel from "./SessionsPanel.vue";
 import { useDiagnosticsStore } from "../stores/diagnostics";
 import { useUiStore } from "../stores/ui";
@@ -102,7 +91,7 @@ const latTitle = computed(() => lat.value != null && lat.value < 0
   : "Tunda data: selisih waktu paket diterima dengan waktu GPS alat (median). Ambang rencana: ≤15 dtk (lewat 1 relay), ≤30 dtk (2 relay).");
 
 const pendakiAktif = computed(() => Object.keys(hikerStore.hikers).length);
-const sosAktif = computed(() => alertStore.alerts.length);
+const sosAktif = computed(() => alertStore.alerts.filter(isSosAlert).length);
 
 // ── Tren sinyal & tunda data ──
 // Sumber: log paket pendaki terpilih (GET /diagnostics/{kode}/packets, terbaru dulu) yang sudah di-poll diagStore.
@@ -117,31 +106,34 @@ const last = (arr) => (arr.length ? arr[arr.length - 1] : null);
 const fmtLat = (v) => (v == null ? "—" : v < 0 ? "jam?" : `${v.toFixed(1)} s`);
 
 const trendLabel = computed(() => (diagStore.trendFor ? `${diagStore.trendFor} · ${series.value.length} paket` : "Menunggu data"));
+// Rentang nilai pada grafik (grafik tidak punya sumbu); kosong kalau belum ada data.
+const rangeText = (vals, digits, unit) =>
+  vals.length ? `${Math.min(...vals).toFixed(digits)} s/d ${Math.max(...vals).toFixed(digits)} ${unit}` : "";
+// Satu grafik lebar penuh per metrik, disusun atas-bawah.
 const trendCards = computed(() => [
   {
     key: "rssi", label: "Kekuatan sinyal", cls: "rssi",
     value: last(rssiVals.value) != null ? `${last(rssiVals.value)} dBm` : "—",
+    range: rangeText(rssiVals.value, 0, "dBm"),
     vals: rssiVals.value,
     format: (v) => `${v} dBm`,
     title: "RSSI paket yang diterima base (dBm). Makin mendekati 0 makin kuat; di bawah sekitar −110 dBm hampir putus.",
+    empty: "Belum ada data kekuatan sinyal yang masuk",
   },
   {
     key: "lat", label: "Tunda data", cls: "lat",
     value: fmtLat(last(latVals.value)),
+    range: rangeText(latVals.value, 1, "s"),
     vals: latVals.value,
     format: fmtLat,
-    title: "Selisih waktu paket diterima dengan waktu GPS alat, per paket.",
+    title: "Selisih waktu paket diterima dengan waktu GPS alat, per paket. Negatif = jam laptop tidak sinkron dengan waktu GPS.",
+    empty: latEmptyText.value,
   },
   // Kartu PDR ("Paket sampai") dihapus dari sini: nilainya identik dengan kartu PDR di
   // section Ringkasan (sama-sama diagStore.pdrOverall) dan PDR bukan deret rolling, jadi
   // sparkline selalu kosong (garis datar). Angka PDR tetap tampil di Ringkasan.
 ]);
 
-const latRangeText = computed(() => {
-  if (!latVals.value.length) return "—";
-  const lo = Math.min(...latVals.value), hi = Math.max(...latVals.value);
-  return `${lo.toFixed(1)}–${hi.toFixed(1)} s · ${latVals.value.length} paket`;
-});
 const latEmptyText = computed(() =>
   diagStore.trend.length
     ? "Paket sudah masuk, tetapi belum ada yang membawa waktu GPS valid (tanggal & jam di alat belum tersinkron), jadi tunda data belum bisa dihitung"
@@ -153,7 +145,10 @@ const latEmptyText = computed(() =>
 
 <style scoped>
 /* Garis/warna sparkline + crosshair kini di Sparkline.vue. Di sini cukup wadah grafik besar. */
-.ekg-svg { width: 100%; height: 56px; display: block; }
-/* grafik besar: wrapper Sparkline (child) harus mengisi tinggi 56px wadah ini */
+.ekg-svg { width: 100%; height: 72px; display: block; }
+/* grafik besar: wrapper Sparkline (child) harus mengisi tinggi 72px wadah ini */
 .ekg-svg :deep(.spark) { height: 100%; }
+.ekg-c + .ekg-c { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.ekg-h small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.ekg-w { height: auto; min-height: 72px; }
 </style>

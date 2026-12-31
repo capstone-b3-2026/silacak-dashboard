@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-EARTH_RADIUS_KM = 6371.0
+EARTH_RADIUS_KM = 6371.0088  # sama dengan geo.EARTH_R_M dan fungsi SQL geo_dist_m
 K_FACTOR = 4 / 3  # faktor refraksi atmosfer standar buat koreksi kelengkungan bumi
 FRESNEL_CLEARANCE_FRACTION = 0.6  # aturan umum: 60% dari radius Fresnel pertama cukup
 
@@ -201,7 +201,7 @@ def los_profile(
     p2: tuple[float, float],
     antenna_h1_m: float = 2.0,
     antenna_h2_m: float = 2.0,
-    freq_mhz: float = 915.0,
+    freq_mhz: float = 922.0,
     n_samples: int = 40,
     end_exclusion_m: float = 0.0,
 ) -> LosResult:
@@ -326,7 +326,7 @@ def suggest_relay_chain_greedy(
     trail_points: list[tuple[float, float]],
     max_hop_km: float = 2.0,
     antenna_h_m: float = 2.0,
-    freq_mhz: float = 915.0,
+    freq_mhz: float = 922.0,
     candidate_search_radius_km: float = 0.3,
     candidate_grid_step_km: float = 0.06,
     max_relays: int = 10,
@@ -426,7 +426,7 @@ def evaluate_relay_chain_greedy(
     trail_points: list[tuple[float, float]],
     max_hop_km: float = 2.0,
     antenna_h_m: float = 2.0,
-    freq_mhz: float = 915.0,
+    freq_mhz: float = 922.0,
 ) -> tuple[list[RelayEval], int]:
     """[model lama; dipertahankan buat pembanding] Nilai rantai base -> R1 -> R2 -> ... dengan posisi relay yang SUDAH ditentukan (mis. digeser
     manual sesuai kondisi lapangan). Aturan sama dengan suggest_relay_chain: relay hanya menambah
@@ -513,7 +513,7 @@ class LinkParams:
     """Semua parameter model tautan. Satu objek supaya perencana, evaluasi manual, dan kalibrasi
     memakai angka yang SAMA persis."""
 
-    freq_mhz: float = 915.0
+    freq_mhz: float = 922.0
     h_hiker_m: float = 2.0  # tinggi antena pendaki
     h_relay_m: float = 2.0  # tinggi antena relay & base
     max_hop_km: float = 2.0
@@ -1049,7 +1049,7 @@ class _Planner:
 
 
 def make_link_params(
-    max_hop_km: float = 2.0, antenna_h_m: float = 2.0, freq_mhz: float = 915.0, *, relay_h_m: float | None = None,
+    max_hop_km: float = 2.0, antenna_h_m: float = 2.0, freq_mhz: float = 922.0, *, relay_h_m: float | None = None,
     max_loss_db: float = DEFAULT_MAX_LOSS_DB, dem_error_m: float = DEFAULT_DEM_ERROR_M,
     link_end_exclusion_m: float = LINK_END_EXCLUSION_M, tx_dbm: float = 21.0, gain_hiker_dbi: float = 5.0,
     gain_relay_dbi: float = 5.0, sensitivity_dbm: float = -137.0, fade_margin_db: float = 10.0,
@@ -1069,7 +1069,7 @@ def suggest_relay_chain(
     trail_points: list[tuple[float, float]],
     max_hop_km: float = 2.0,
     antenna_h_m: float = 2.0,
-    freq_mhz: float = 915.0,
+    freq_mhz: float = 922.0,
     candidate_search_radius_km: float = 0.3,
     candidate_grid_step_km: float = 0.06,
     max_relays: int = 10,
@@ -1159,7 +1159,7 @@ def evaluate_relay_chain(
     trail_points: list[tuple[float, float]],
     max_hop_km: float = 2.0,
     antenna_h_m: float = 2.0,
-    freq_mhz: float = 915.0,
+    freq_mhz: float = 922.0,
     *,
     relay_h_m: float | None = None,
     max_loss_db: float = DEFAULT_MAX_LOSS_DB,

@@ -144,6 +144,17 @@
                 </div>
               </div>
             </div>
+            <!-- RSSI per tautan dari baris CSV_LINK firmware: menunjukkan bagian rute mana yang lemah -->
+            <div v-if="diagStore.hopLinks.length" class="lnkl" style="margin-bottom: 6px">
+              <div class="lnk">
+                <div class="etit"><span title="RSSI diukur di penerima tiap tautan. RSSI bukan SNR.">Sinyal per tautan relay</span><span class="bdg neutral">24 jam terakhir</span></div>
+                <div v-for="l in diagStore.hopLinks" :key="`${l.from}-${l.to}`" class="emeta">
+                  {{ l.from }} → {{ l.to === "BASE" ? "base" : l.to }}: median {{ l.rssi_median_dbm ?? "—" }} dBm
+                  <template v-if="l.n">({{ l.rssi_min_dbm }} s/d {{ l.rssi_max_dbm }}, {{ l.n }} paket)</template>
+                  <b v-if="l.weakest" style="color: var(--amber)"> · terlemah</b>
+                </div>
+              </div>
+            </div>
             <div v-if="!diagStore.list.length" class="empty">Belum ada paket masuk dari sesi aktif</div>
             <div v-else class="lnkl">
               <div v-for="d in diagStore.list" :key="d.session_id" class="lnk" style="cursor: pointer" @click="hikerStore.selectHiker(d.hiker_code)">
@@ -181,20 +192,20 @@
 
         <!-- tab: sos -->
         <div v-if="activeTab === 'sos'" class="pnl pnl-fill">
-          <div class="ph"><div class="tl"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l10 18H2z" /><path d="M12 10v5M12 18h.01" /></svg>SOS aktif</div><div class="sv">{{ alertStore.alerts.length }}</div></div>
+          <div class="ph"><div class="tl"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l10 18H2z" /><path d="M12 10v5M12 18h.01" /></svg>Alarm aktif</div><div class="sv">{{ alertStore.alerts.length }}</div></div>
           <div class="pb" style="overflow-y: auto; flex: 1; min-height: 0">
-            <div v-if="!alertStore.alerts.length" class="empty">Belum ada SOS</div>
+            <div v-if="!alertStore.alerts.length" class="empty">Belum ada alarm</div>
             <div v-else class="sosl">
-              <div v-for="a in alertStore.alerts" :key="a.id" class="sosev" :class="{ offtrail: a.alert_type === 'OFF_TRAIL' }">
+              <div v-for="a in alertStore.alerts" :key="a.id" class="sosev" :class="{ offtrail: !isSosAlert(a) }">
                 <div class="etit">
                   <span>{{ a.hiker_code }}</span>
-                  <span class="bdg" :class="a.alert_type === 'OFF_TRAIL' ? 'warn' : 'bad'">{{ alertLabel(a.alert_type) }}</span>
+                  <span class="bdg" :class="isSosAlert(a) ? 'bad' : 'warn'">{{ alertLabel(a.alert_type) }}</span>
                 </div>
                 <div class="emeta">
                   {{ fmtTime(a.triggered_at) }}<template v-if="a.alert_type === 'OFF_TRAIL' && a.meta?.dist_to_trail_m != null"> · {{ Math.round(a.meta.dist_to_trail_m) }} m dari jalur</template>
                 </div>
-                <!-- OFF_TRAIL tidak bisa disenyapkan manual: hilang sendiri saat pendaki kembali masuk perimeter -->
-                <button v-if="a.alert_type !== 'OFF_TRAIL'" class="ack-btn" @click="alertStore.acknowledge(a.id)">Tandai sudah ditangani</button>
+                <!-- OFF_TRAIL dan LOW_BATTERY tidak bisa disenyapkan manual: selesai sendiri saat kondisinya pulih -->
+                <button v-if="isSosAlert(a)" class="ack-btn" :title="ACK_HINT" @click="alertStore.acknowledge(a.id)">Tandai sudah ditangani</button>
               </div>
             </div>
           </div>
@@ -213,7 +224,7 @@ import { useDiagnosticsStore } from "../stores/diagnostics";
 import GpxExportButton from "./GpxExportButton.vue";
 import RssiScatter from "./RssiScatter.vue";
 import { useUiStore } from "../stores/ui";
-import { alertLabel } from "../utils/alerts";
+import { ACK_HINT, alertLabel, isSosAlert } from "../utils/alerts";
 import { useLatencyProbeStore } from "../stores/latencyProbe";
 
 const hikerStore = useHikerStore();
@@ -278,10 +289,10 @@ function nameFor(code) {
   return (code && codeToName.value[code]) || null;
 }
 
-// SOS merah = MANUAL_SOS/STAGNANT. OFF_TRAIL (amber) TIDAK ikut hitungan SOS: kartu/badge pendaki
+// SOS merah = MANUAL_SOS/STAGNANT. OFF_TRAIL dan LOW_BATTERY (amber) TIDAK ikut hitungan SOS: kartu/badge pendaki
 // tidak boleh menyala merah karena di luar jalur (merah = SOS saja).
 function sosCountFor(code) {
-  return alertStore.alerts.filter((a) => a.hiker_code === code && a.alert_type !== "OFF_TRAIL").length;
+  return alertStore.alerts.filter((a) => a.hiker_code === code && isSosAlert(a)).length;
 }
 const selSosCount = computed(() => (hikerStore.selectedCode ? sosCountFor(hikerStore.selectedCode) : 0));
 // Label badge utama panel kanan: pakai statusFor, tapi "OK" diganti "Normal" agar sesuai gaya panel detail.
@@ -291,7 +302,7 @@ const selStatusLabel = computed(() => {
   return s.label === "OK" ? "Normal" : s.label;
 });
 // Jumlah alarm SOS (merah) untuk badge merah tab, OFF_TRAIL dikecualikan.
-const sosAlertCount = computed(() => alertStore.alerts.filter((a) => a.alert_type !== "OFF_TRAIL").length);
+const sosAlertCount = computed(() => alertStore.alerts.filter(isSosAlert).length);
 // Kode alat yang punya alarm OFF_TRAIL aktif -> badge amber "Di luar jalur" (hilang saat alarm di-resolve).
 const offTrailCodes = computed(
   () => new Set(alertStore.alerts.filter((a) => a.alert_type === "OFF_TRAIL").map((a) => a.hiker_code))

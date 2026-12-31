@@ -10,12 +10,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api.v1 import alerts, app_config, base, devices, diagnostics, export, gpx, hikers, positions, relays, sites, stream, terrain, sessions, retention
+from app.api.v1 import alerts, app_config, base, devices, diagnostics, export, gpx, hikers, positions, raw_logs, relays, sites, stream, terrain, sessions, retention
 from app.core import database
 from app.core.schema import ensure_schema
 from app.core.config import settings
 from app.core.scheduler import scheduler, start_scheduler
-from app.services import app_settings, sos_watch, off_trail_watch
+from app.services import app_settings, low_battery_watch, sos_watch, off_trail_watch
 from app.services.notifier import notifier
 from app.services.serial_ingest import serial_ingest
 
@@ -46,6 +46,7 @@ app.include_router(relays.router, prefix="/api/v1")
 app.include_router(app_config.router, prefix="/api/v1")
 app.include_router(retention.router, prefix="/api/v1")
 app.include_router(export.router, prefix="/api/v1")
+app.include_router(raw_logs.router, prefix="/api/v1")
 
 # Sajikan tile elevasi yang sudah diunggah.
 os.makedirs(sites.SITES_DIR, exist_ok=True)
@@ -62,6 +63,7 @@ def _on_position_notify(connection, pid, channel, payload: str) -> None:
     asyncio.create_task(notifier.broadcast(json.dumps({"type": "position", "data": data})))
     asyncio.create_task(sos_watch.handle_position(data))  # tombol SOS pendaki -> alarm MANUAL_SOS (jalur apa pun)
     asyncio.create_task(off_trail_watch.handle_position(data))  # keluar perimeter -> peringatan OFF_TRAIL (amber)
+    asyncio.create_task(low_battery_watch.handle_position(data))  # baterai < 20% -> peringatan LOW_BATTERY (amber)
 
 
 @app.on_event("startup")

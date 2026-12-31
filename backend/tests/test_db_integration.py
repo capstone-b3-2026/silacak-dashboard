@@ -53,6 +53,27 @@ class DbIntegration(unittest.TestCase):
                 self.assertTrue(await schema.packet_index_exists(c))
         self.run_db(go)
 
+    def test_rssi_per_hop_dan_alarm_baterai(self):
+        async def go(pool):
+            from app.api.v1.diagnostics import hop_rssi_summary
+            from app.repositories import alert_repo
+            async with pool.acquire() as c:
+                hid = await c.fetchval("INSERT INTO hikers (hiker_code) VALUES ('H01') RETURNING id")
+                for seq, ago in ((7, 0), (7, 3600)):                              # sequence berulang setelah reboot
+                    await c.execute("""INSERT INTO positions (hiker_id, sequence, hop_count, rssi_dbm, recorded_at, received_at)
+                                       VALUES ($1,$2,1,$3, now() - make_interval(secs => $4), now() - make_interval(secs => $4))""",
+                                    hid, seq, -70 if ago == 0 else -50, float(ago))
+                await c.execute("""INSERT INTO link_hops (node_id, boot_id, sequence, hops) VALUES (1,1,7,'[{"relay_id":101,"rssi_dbm":-95}]')""")
+                got = {(x["from"], x["to"]): x["rssi_median_dbm"] for x in (await hop_rssi_summary(24, c))["links"]}
+                self.assertEqual(got, {("H01", "R101"): -95, ("R101", "BASE"): -70})
+                sid = await c.fetchval("SELECT session_id FROM positions WHERE hiker_id = $1 LIMIT 1", hid)
+                await alert_repo.create_alert(c, hid, sid, "LOW_BATTERY")
+                await alert_repo.create_alert(c, hid, sid, "OFF_TRAIL")
+                self.assertIsNotNone(await alert_repo.resolve_active(c, sid, "LOW_BATTERY"))
+                self.assertIsNone(await alert_repo.resolve_active(c, sid, "LOW_BATTERY"))
+                self.assertIsNotNone(await alert_repo.get_active_alert(c, sid, "OFF_TRAIL"))   # jenis lain tidak ikut selesai
+        self.run_db(go)
+
     def test_paket_ganda_tidak_disimpan_dan_tidak_memicu_notify(self):
         async def go(pool):
             from app.services.serial_ingest import SerialIngest

@@ -20,7 +20,7 @@
     --mut:#a5ada5;       /* Stone Gray: placeholder / menunggu */
     --green:#8cc9a0;     /* hijau sage: tautan kuat / base */
     --btn:#178650;       /* tombol utama: hijau tua */
-    --btn-hover:#1d9a5e;
+    --btn-hover:#126b40;
     --on-btn:#ffffff;
     --amber:#e0953a;     /* aksen pin logo / peringatan ringan */
     --bad:#d95b49;       /* Terracotta Red: SOS / bahaya SAJA */
@@ -190,13 +190,24 @@
   html[data-theme="light"] .sticker img { filter:drop-shadow(0 1px 0 rgba(0,0,0,.18)) drop-shadow(0 12px 14px rgba(40,50,35,.3)); }
   html[data-theme="light"] .sticker::before { background:radial-gradient(closest-side, rgba(224,149,58,.18), transparent); }
   html[data-theme="light"] .field { border-bottom-color:rgba(0,0,0,.08); }
-  html[data-theme="light"] input[type=number], html[data-theme="light"] select, html[data-theme="light"] .num { background:#fffefa; }
+  html[data-theme="light"] input[type=number], html[data-theme="light"] select, html[data-theme="light"] .num { background-color:#fffefa; }
   html[data-theme="light"] button:hover { background:#efe9d6; }
   html[data-theme="light"] button.primary:hover { background:var(--btn-hover); }
   html[data-theme="light"] .slider { background:linear-gradient(to right, var(--green) var(--p), #e3dcc6 var(--p)); border-color:#d3cdb9; }
   html[data-theme="light"] #base-line { background:rgba(0,0,0,.03); }
   html[data-theme="light"] #msg.err { color:#a3321f; }
   html[data-theme="light"].embed .actions { background:#fffefa; }
+  /* ---- diagnostik lanjutan ---- */
+  #diag { margin-top:22px; padding:14px; border:1px solid var(--line); border-radius:12px; }
+  #diag summary { cursor:pointer; font-weight:700; }
+  #diag summary:focus-visible, #diag a:focus-visible { outline:2px solid var(--amber); outline-offset:3px; }
+  #diag a { color:var(--green); font-size:14px; }
+  #diag .dl { margin-top:14px; gap:16px; }
+  #diag h3 { margin:18px 0 4px; font-size:14px; }
+  #diag table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+  #diag th, #diag td { text-align:left; padding:6px 8px 6px 0; border-bottom:1px solid var(--line); }
+  #diag th { color:var(--mut); font-weight:600; }
+  #log-out { overflow-x:auto; }
   @media (prefers-reduced-motion:reduce) {
     .sticker, section, .dot.ok, .topo .a, .topo .b, .t-trail { animation:none; } button { transition:none; }
   }
@@ -243,6 +254,28 @@
         <select id="port-select" aria-label="Pilih port base station"></select>
         <button id="btn-port">Gunakan port ini</button>
       </div>
+
+      <details id="diag" hidden>
+        <summary>Diagnostik lanjutan</summary>
+        <p class="mut">Memeriksa log mentah serial: paket yang tertahan sebelum dibaca laptop, sinyal per tautan, dan latensi. Hanya membaca, tidak mengubah data.</p>
+        <p class="mut">Nama berkas memakai tanggal UTC. Sesi pukul 00.00&ndash;06.59 WIB ada di berkas tanggal sebelumnya.</p>
+        <div class="row">
+          <select id="log-select" aria-label="Pilih berkas log"></select>
+          <button id="btn-audit" disabled>Periksa log</button>
+        </div>
+        <p id="log-msg" class="mut" role="status"></p>
+        <div id="log-result" hidden>
+          <div id="log-out"></div>
+          <div class="row dl">
+            <a id="log-txt" download>Unduh laporan (teks)</a>
+            <a id="log-csv" download>Unduh per jendela (CSV)</a>
+          </div>
+        </div>
+        <div class="row dl">
+          <select id="log-types" aria-label="Jenis baris diagnostik"></select>
+          <a id="log-lines" download hidden>Unduh baris mentah</a>
+        </div>
+      </details>
 
       <div class="actions" id="actions">
         <button id="btn-save" class="primary">Simpan dan buka dashboard</button>
@@ -313,6 +346,7 @@ function showForm() {
   $("step-ask").hidden = true;
   $("step-form").hidden = false;
   $("btn-back").hidden = location.pathname.indexOf("/awal") !== 0;
+  $("diag").hidden = location.pathname.indexOf("/awal") === 0; // belum ada log saat pertama kali dibuka
   showMsg("");
 }
 
@@ -462,6 +496,102 @@ function usePort() {
     .then(function () { showMsg("Port dipilih.", "ok"); return refreshBase(); })
     .catch(function (e) { showMsg(e.message, "err"); });
 }
+
+/* ---- diagnostik lanjutan: audit log mentah (app/api/v1/raw_logs.py) ---- */
+var VERDICT = { tidak_ada_penumpukan: "Normal", tertahan_sebelum_dibaca: "Tertahan sebelum dibaca", host_tertinggal: "Laptop tertinggal", belum_cukup_data: "Data kurang" };
+var LINE_TYPES = [["CSV_LINK,CSV_BOOT", "RSSI per hop dan reboot"], ["CSV_LINK", "RSSI per hop"], ["CSV_BOOT", "Reboot alat"], ["CSV_SOS", "SOS"],
+  ["CSV_RADIO,CSV_BASE_STATS,CSV_RELAY_STATS", "Statistik radio, base, relay"], ["CSV_RELAY_BATTERY", "Baterai relay"]];
+var logs = [], logsLoaded = false, auditNo = 0;
+
+function add(parent, tag, text) {
+  var el = document.createElement(tag);
+  if (text != null) el.textContent = text;
+  parent.appendChild(el);
+  return el;
+}
+function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+function val(x, unit) { return x == null ? "-" : x + (unit || ""); }
+function table(box, title, heads, rows) {
+  add(box, "h3", title);
+  if (!rows.length) { add(box, "p", "Tidak ada data."); return; }
+  var t = add(box, "table"), hr = add(t, "tr");
+  heads.forEach(function (h) { add(hr, "th", h); });
+  rows.forEach(function (r) { var tr = add(t, "tr"); r.forEach(function (c) { add(tr, "td", c); }); });
+}
+
+function currentLog() { return logs.filter(function (l) { return l.file === $("log-select").value; })[0] || null; }
+
+function updateLines() {
+  var log = currentLog(), types = $("log-types").value, n = 0;
+  if (log) types.split(",").forEach(function (t) { n += log.counts[t] || 0; });
+  $("log-lines").hidden = !n;
+  if (n) {
+    $("log-lines").href = "/api/v1/raw-logs/" + log.file + "/lines.csv?types=" + types;
+    $("log-lines").textContent = "Unduh baris mentah (" + n + ")";
+  }
+}
+
+function pickLog() {
+  auditNo++; // hasil audit berkas sebelumnya yang datang terlambat diabaikan
+  $("log-result").hidden = true;
+  $("log-msg").textContent = "";
+  $("btn-audit").disabled = !currentLog();
+  updateLines();
+}
+
+function loadLogs() {
+  if (logsLoaded) return null;
+  logsLoaded = true;
+  $("log-msg").textContent = "Memuat daftar log...";
+  return api("/raw-logs").then(function (list) {
+    logs = list;
+    clear($("log-select")); clear($("log-types"));
+    list.forEach(function (l) { add($("log-select"), "option", l.file + " (" + (l.counts.CSV_DATA || 0) + " paket)").value = l.file; });
+    LINE_TYPES.forEach(function (t) { add($("log-types"), "option", t[1]).value = t[0]; });
+    $("log-select").value = list.length ? list[0].file : "";
+    $("log-types").value = LINE_TYPES[0][0];
+    pickLog();
+    if (!list.length) $("log-msg").textContent = "Belum ada log mentah.";
+  }).catch(function (e) { logsLoaded = false; $("log-msg").textContent = "Daftar log tidak bisa dimuat: " + e.message; });
+}
+
+function runAudit() {
+  var log = currentLog();
+  if (!log) return null;
+  var no = ++auditNo, base = "/raw-logs/" + log.file;
+  $("btn-audit").disabled = true;
+  $("log-result").hidden = true;
+  $("log-msg").textContent = "Memeriksa...";
+  return api(base + "/audit").then(function (a) {
+    if (no !== auditNo) return;
+    var box = $("log-out");
+    clear(box);
+    $("log-msg").textContent = a.packets + " paket. Tunda ekstra maksimum " + val(a.max_delay_s, " dtk") + ", P95 terbesar " + val(a.max_p95_s, " dtk") + ", " + a.bunched + " kali paket tiba berkelompok.";
+    table(box, "Penumpukan per jendela", ["Mulai", "Paket", "Maks", "P95", "Hasil"], a.windows.map(function (w) {
+      return [new Date(w.mulai).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" }), w.n, val(w.tunda_max_s, " dtk"), val(w.tunda_p95_s, " dtk"), VERDICT[w.verdict] || w.verdict];
+    }));
+    table(box, "Sinyal per tautan (RSSI, bukan SNR)", ["Tautan", "Median", "Rentang", "Paket"], a.links.map(function (l) {
+      return [l.from + " \u2192 " + (l.to === "BASE" ? "base" : l.to) + (l.weakest ? " (terlemah)" : ""), val(l.rssi_median_dbm, " dBm"), l.n ? l.rssi_min_dbm + " s/d " + l.rssi_max_dbm : "-", l.n];
+    }));
+    table(box, "Latensi GPS sampai dibaca laptop", ["Rute", "Median", "P95", "Maks", "Paket"], a.latency.map(function (r) {
+      return [r.hop_count ? r.hop_count + " relay" : "langsung", r.p50_s + " dtk", r.p95_s + " dtk", r.max_s + " dtk", r.n];
+    }));
+    add(box, "p", "Jam di tabel memakai zona waktu laptop. Latensi hanya benar bila jam laptop sinkron.").className = "mut";
+    $("log-txt").href = "/api/v1" + base + "/audit.txt";
+    $("log-csv").href = "/api/v1" + base + "/audit.csv";
+    $("log-result").hidden = false;
+    $("btn-audit").disabled = false;
+  }).catch(function (e) {
+    if (no !== auditNo) return;
+    $("log-msg").textContent = "Gagal memeriksa log: " + e.message;
+    $("btn-audit").disabled = false;
+  });
+}
+
+$("diag").addEventListener("toggle", function () { if ($("diag").open) loadLogs(); });
+$("log-select").addEventListener("change", pickLog);
+$("log-types").addEventListener("change", updateLines);
+$("btn-audit").onclick = runAudit;
 
 /* ---- mulai ---- */
 $("btn-no").onclick = saveDefault;

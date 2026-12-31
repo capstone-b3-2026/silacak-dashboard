@@ -52,8 +52,8 @@ export function buildRoute({ hiker, routePath, devices = [], relays = [], base =
   };
 }
 
-// Radius Bumi rata-rata (meter). SAMA dengan backend/app/services/geo.py dan SQL geo_dist_m,
-// supaya jarak di layar cocok dengan yang dihitung backend. JANGAN pakai 6371.0 km (milik terrain_planner, sedikit beda).
+// Radius Bumi rata-rata (meter). SAMA dengan backend/app/services/geo.py, terrain_planner.py, dan SQL geo_dist_m,
+// supaya jarak di layar cocok dengan yang dihitung backend.
 const EARTH_RADIUS_M = 6371008.8;
 
 /**

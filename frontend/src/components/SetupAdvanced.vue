@@ -53,8 +53,9 @@
             </p>
             <p v-if="plan.uses_clutter && plan.clutter_cover_pct != null && plan.clutter_cover_pct < 99.5" class="err">Data kanopi hanya menutup {{ plan.clutter_cover_pct }}% jalur.</p>
             <p v-else-if="plan.uses_clutter === false" class="hint warnbox">Tanpa data vegetasi.</p>
+            <p class="hint">Hasil perkiraan dari model; belum dikalibrasi dengan RSSI lapangan. Cek di lapangan sebelum memasang.</p>
             <table class="tbl" v-if="plan.relays.length">
-              <thead><tr><th>#</th><th>Posisi</th><th>Hop</th><th>Redaman</th><th>Margin</th></tr></thead>
+              <thead><tr><th>#</th><th>Posisi</th><th>Hop</th><th>Redaman</th><th>RSSI</th><th>Margin</th></tr></thead>
               <tbody>
                 <tr v-for="r in plan.relays" :key="r.n">
                   <td>R{{ r.n }}</td>
@@ -63,6 +64,7 @@
                   <td v-if="r.loss_db != null" :class="r.link_ok === false ? 'warn' : 'ok'"
                       :title="`medan ${r.loss_db} dB + vegetasi ${r.veg_db ?? 0} dB`">{{ (r.loss_db + (r.veg_db ?? 0)).toFixed(1) }} dB</td>
                   <td v-else :class="r.margin_m < 3 ? 'warn' : 'ok'" title="rencana lama: margin Fresnel; tekan Hitung ulang">{{ r.margin_m }} m</td>
+                  <td title="RSSI prediksi model">{{ r.rssi_dbm != null ? `${r.rssi_dbm} dBm` : "—" }}</td>
                   <td v-if="r.fade_margin_db != null" :class="marginClass(r)" :title="`RSSI prediksi ${r.rssi_dbm} dBm`">{{ r.fade_margin_db }} dB</td>
                   <td v-else>—</td>
                 </tr>

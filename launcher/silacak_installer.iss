@@ -29,7 +29,7 @@
 ; Versi installer. Selaraskan dengan rilis bila perlu; bisa ditimpa dari ISCC
 ; lewat /DAppVersion=... pada baris perintah.
 #ifndef AppVersion
-  #define AppVersion "0.2.1"
+  #define AppVersion "0.3.0"
 #endif
 
 ; Lokasi relatif dari berkas .iss ini (launcher\) ke akar repo.

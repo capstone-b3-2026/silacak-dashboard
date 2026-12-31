@@ -25,6 +25,27 @@ async def insert_link_hops(conn, r: dict) -> None:
     )
 
 
+async def recent_hop_packets(conn, hours: int, limit: int) -> list[tuple]:
+    """(kode pendaki, hops, RSSI di base) untuk paket yang lewat relay. RSSI di base diambil dari paket positions yang sama
+    (sequence sama, berselang paling lama 30 dtk karena sequence bisa berulang setelah reboot)."""
+    rows = await conn.fetch(
+        """
+        SELECT n.code, l.hops, p.rssi_dbm
+        FROM link_hops l
+        CROSS JOIN LATERAL (SELECT 'H' || lpad(l.node_id::text, GREATEST(2, length(l.node_id::text)), '0') AS code) n
+        LEFT JOIN hikers h ON h.hiker_code = n.code
+        LEFT JOIN LATERAL (
+            SELECT q.rssi_dbm FROM positions q
+            WHERE q.hiker_id = h.id AND q.sequence = l.sequence AND q.hop_count > 0
+              AND q.received_at BETWEEN l.received_at - interval '30 seconds' AND l.received_at + interval '30 seconds'
+            ORDER BY abs(EXTRACT(EPOCH FROM q.received_at - l.received_at)) LIMIT 1
+        ) p ON TRUE
+        WHERE l.received_at > now() - make_interval(hours => $1)
+        ORDER BY l.received_at DESC LIMIT $2
+        """, hours, limit)
+    return [(r["code"], json.loads(r["hops"]) if isinstance(r["hops"], str) else r["hops"], r["rssi_dbm"]) for r in rows]
+
+
 async def insert_node_boot(conn, r: dict) -> None:
     await conn.execute("INSERT INTO node_boots (node_id, boot_id) VALUES ($1,$2)", r["node_id"], r["boot_id"])
 

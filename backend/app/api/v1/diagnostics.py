@@ -13,9 +13,9 @@ import json
 from fastapi import APIRouter, Depends, Query
 
 from app.core.database import get_db
-from app.repositories import position_repo
+from app.repositories import position_repo, relay_repo
 from app.core import schema
-from app.services import clock_check, liveness
+from app.services import clock_check, hop_rssi, liveness
 from app.services.serial_ingest import serial_ingest
 
 router = APIRouter(prefix="/diagnostics", tags=["diagnostics"])
@@ -71,6 +71,13 @@ def _f(v, nd=2):
 async def serial_timing():
     """Penumpukan paket antara penerimaan radio di base dan pembacaan serial di laptop (lihat services/serial_timing.py)."""
     return serial_ingest.timing_stats()
+
+
+@router.get("/hop-rssi")
+async def hop_rssi_summary(hours: int = Query(24, ge=1, le=720), conn=Depends(get_db)):
+    """RSSI per tautan untuk paket yang lewat relay (baris CSV_LINK), terlemah dulu. Paket langsung tidak termasuk."""
+    packets = await relay_repo.recent_hop_packets(conn, hours, 500)
+    return {"hours": hours, "packets": len(packets), "links": hop_rssi.summarize(packets)}
 
 
 async def _recent_latencies(conn) -> list[float]:

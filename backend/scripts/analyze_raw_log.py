@@ -3,6 +3,7 @@
 Backend menulis tiap baris serial ke data/raw/YYYY-MM-DD.log dengan format  <jam laptop ISO, mikrodetik>,<baris CSV_DATA>.
 Baris itu membawa base_received_uptime_ms (jam base saat paket diterima radio), jadi selisih antarpaket di jam base vs jam
 baca laptop menunjukkan paket yang sempat tertahan. Aturan dan batasnya sama dengan app/services/serial_timing.py.
+Audit yang sama tersedia di aplikasi: Pengaturan > Diagnostik lanjutan (app/services/raw_log_audit.py).
 
 Lokasi log mode portabel : %LOCALAPPDATA%\\SiLacak\\data\\raw        (di Git Bash: ~/AppData/Local/SiLacak/data/raw)
 Lokasi log Docker        : volume data backend, folder raw/
@@ -18,58 +19,10 @@ import argparse
 import csv
 import os
 import sys
-from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from app.services import base_protocol as bp  # noqa: E402
-from app.services.serial_timing import MIN_PACKETS, TimingBuffer  # noqa: E402
-
-
-def iter_packets(paths):
-    """Hasilkan (jam_baca_epoch_detik, base_ms, nama_berkas) untuk tiap baris CSV_DATA yang bisa dibaca, urut berkas."""
-    for path in paths:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                ts, _, rest = line.rstrip("\n").partition(",")
-                if not rest.startswith("CSV_DATA,"):
-                    continue
-                row = bp.parse_csv_data(rest)
-                if not row:
-                    continue
-                try:
-                    t = datetime.fromisoformat(ts)
-                    if t.tzinfo is None:
-                        t = t.replace(tzinfo=timezone.utc)
-                    base_ms = int(row["base_received_uptime_ms"])
-                except (ValueError, KeyError):
-                    continue
-                yield t.timestamp(), base_ms, os.path.basename(path)
-
-
-def analyze(paths, window=600):
-    """Daftar hasil per jendela: {berkas, mulai, n, verdict, tunda_p95_s, tunda_max_s, terkumpul, base_resets}."""
-    out, buf, first_t, last_t, cur_file = [], None, None, None, None
-
-    def flush():
-        if buf is None or buf.stats().get("n", 0) == 0:
-            return
-        s = buf.stats()
-        out.append({"berkas": cur_file, "mulai": datetime.fromtimestamp(first_t, timezone.utc).isoformat(timespec="seconds"),
-                    "n": s["n"], "verdict": s["verdict"],
-                    "tunda_p95_s": (s.get("tunda_ekstra_s") or {}).get("p95"), "tunda_max_s": (s.get("tunda_ekstra_s") or {}).get("max"),
-                    "terkumpul": (s.get("terkumpul") or {}).get("kejadian"), "base_resets": s["base_resets"]})
-
-    n = 0
-    for t, base_ms, fname in iter_packets(paths):
-        if buf is not None and (n >= window or (last_t is not None and t < last_t - 1.0)):
-            flush()
-            buf, n = None, 0
-        if buf is None:
-            buf, first_t, cur_file = TimingBuffer(maxlen=window + 5), t, fname
-        buf.add(t, base_ms, None, None)
-        last_t, n = t, n + 1
-    flush()
-    return out
+from app.services.raw_log_audit import analyze  # noqa: E402
+from app.services.serial_timing import MIN_PACKETS  # noqa: E402
 
 
 def main(argv=None) -> int:
